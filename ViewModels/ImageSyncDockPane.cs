@@ -1,0 +1,664 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.ComponentModel.Composition;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Input;
+using System.Xml;
+using TAKEngine.Core;
+using Prism.Events;
+using WinTak.Common.CoT;
+using WinTak.Common.Messaging;
+using WinTak.Common.Services;
+using WinTak.Common.Time;
+using WinTak.CursorOnTarget.Services;
+using WinTak.Framework.Docking;
+using WinTak.Framework.Docking.Attributes;
+using WinTak.Net.Contacts;
+using WinTak.Net.Missions;
+using ImageFolderSync.Models;
+using ImageFolderSync.Services;
+using ImageFolderSync.Views;
+
+namespace ImageFolderSync.ViewModels
+{
+    [DockPane(ID, "Image Folder Sync", Content = typeof(ImageSyncView))]
+    [Export(typeof(IDockPane))]
+    public class ImageSyncDockPane : DockPane, IDisposable
+    {
+        internal const string ID = "ImageFolderSync_ImageSyncDockPane";
+
+        private const string CotType = "a-u-G";
+
+        private static readonly string AttachmentsRoot =
+            Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                "WinTAK", "attachments");
+
+        private static readonly TimeSpan MarkerStaleness = TimeSpan.FromDays(365);
+
+        private static readonly string SettingsPath =
+            Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                "WinTAK", "ImageFolderSync.settings");
+
+        // ── Send-mode display labels (index matches SendMode enum) ───────────────
+        private static readonly string[] SendModeLabels =
+        {
+            "None (local map only)",
+            "Broadcast to all",
+            "Specific contacts",
+            "DataSync mission"
+        };
+
+        // ── Injected services ────────────────────────────────────────────────────
+
+        private readonly IDockingManager         _dockingManager;
+        private readonly ICotMessageSender        _cotSender;
+        private readonly ICommunicationService    _communicationService;
+        private readonly IEventAggregator         _eventAggregator;
+        private readonly IContactService          _contactService;
+        private readonly IMissionCoTSender        _missionCotSender;
+        private readonly IMissionsService         _missionsService;
+        private readonly FolderWatcherService     _watcher = new FolderWatcherService();
+
+        // ── Observable state ─────────────────────────────────────────────────────
+
+        private string _watchedFolder;
+        public string WatchedFolder
+        {
+            get => _watchedFolder;
+            private set { _watchedFolder = value; RaisePropertyChanged(nameof(WatchedFolder)); }
+        }
+
+        private bool _isWatching;
+        public bool IsWatching
+        {
+            get => _isWatching;
+            private set
+            {
+                _isWatching = value;
+                RaisePropertyChanged(nameof(IsWatching));
+                RaisePropertyChanged(nameof(IsNotWatching));
+                RaisePropertyChanged(nameof(StatusText));
+            }
+        }
+
+        public bool IsNotWatching => !_isWatching;
+
+        private string _statusText = "No folder selected.";
+        public string StatusText
+        {
+            get => _statusText;
+            private set { _statusText = value; RaisePropertyChanged(nameof(StatusText)); }
+        }
+
+        public ObservableCollection<ImageEntry> Images { get; } =
+            new ObservableCollection<ImageEntry>();
+
+        private ImageEntry _selectedImage;
+        public ImageEntry SelectedImage
+        {
+            get => _selectedImage;
+            set
+            {
+                _selectedImage = value;
+                RaisePropertyChanged(nameof(SelectedImage));
+                if (value?.IsOnMap == true)
+                    _eventAggregator
+                        .GetEvent<PubSubEvent<PanToMapObjectMessage>>()
+                        .Publish(new PanToMapObjectMessage(value.Uid));
+            }
+        }
+
+        // ── Auto-send state ──────────────────────────────────────────────────────
+
+        public IReadOnlyList<string> SendModeOptions => SendModeLabels;
+
+        private int _sendModeIndex = 1;  // default: Broadcast
+        public int SelectedSendModeIndex
+        {
+            get => _sendModeIndex;
+            set
+            {
+                if (_sendModeIndex == value) return;
+                _sendModeIndex = value;
+                RaisePropertyChanged(nameof(SelectedSendModeIndex));
+                RaisePropertyChanged(nameof(ContactsListVisibility));
+                RaisePropertyChanged(nameof(MissionsPickerVisibility));
+                SaveSettings();
+
+                // Auto-populate when user switches to a mode that needs a list
+                if (CurrentSendMode == SendMode.SelectedContacts && AvailableContacts.Count == 0)
+                    OnRefreshContacts();
+                else if (CurrentSendMode == SendMode.DataSyncMission && AvailableMissions.Count == 0)
+                    OnRefreshMissions();
+            }
+        }
+
+        private SendMode CurrentSendMode => (SendMode)_sendModeIndex;
+
+        public Visibility ContactsListVisibility =>
+            CurrentSendMode == SendMode.SelectedContacts ? Visibility.Visible : Visibility.Collapsed;
+
+        public Visibility MissionsPickerVisibility =>
+            CurrentSendMode == SendMode.DataSyncMission ? Visibility.Visible : Visibility.Collapsed;
+
+        public ObservableCollection<SelectableContact> AvailableContacts { get; } =
+            new ObservableCollection<SelectableContact>();
+
+        public ObservableCollection<SelectableMission> AvailableMissions { get; } =
+            new ObservableCollection<SelectableMission>();
+
+        private SelectableMission _selectedMission;
+        public SelectableMission SelectedMission
+        {
+            get => _selectedMission;
+            set
+            {
+                _selectedMission = value;
+                RaisePropertyChanged(nameof(SelectedMission));
+                SaveSettings();
+            }
+        }
+
+        // ── Commands ─────────────────────────────────────────────────────────────
+
+        public ICommand BrowseFolderCommand      { get; }
+        public ICommand StopWatchingCommand       { get; }
+        public ICommand RetryNoGpsCommand         { get; }
+        public ICommand RefreshContactsCommand    { get; }
+        public ICommand RefreshMissionsCommand    { get; }
+
+        // ── Constructor ──────────────────────────────────────────────────────────
+
+        [ImportingConstructor]
+        public ImageSyncDockPane(
+            IDockingManager      dockingManager,
+            ICotMessageSender    cotSender,
+            ICommunicationService communicationService,
+            IEventAggregator     eventAggregator,
+            IContactService      contactService,
+            IMissionCoTSender    missionCotSender,
+            IMissionsService     missionsService)
+        {
+            _dockingManager       = dockingManager;
+            _cotSender            = cotSender;
+            _communicationService = communicationService;
+            _eventAggregator      = eventAggregator;
+            _contactService       = contactService;
+            _missionCotSender     = missionCotSender;
+            _missionsService      = missionsService;
+
+            BrowseFolderCommand   = new RelayCommand(OnBrowseFolder);
+            StopWatchingCommand   = new RelayCommand(OnStopWatching,  () => IsWatching);
+            RetryNoGpsCommand     = new RelayCommand(OnRetryNoGps,    () => IsWatching);
+            RefreshContactsCommand = new RelayCommand(OnRefreshContacts);
+            RefreshMissionsCommand = new RelayCommand(OnRefreshMissions);
+
+            _watcher.ImageAdded   += OnImageAdded;
+            _watcher.ImageRemoved += OnImageRemoved;
+            _watcher.ImageRenamed += OnImageRenamed;
+
+            var settings = LoadSettings();
+            _sendModeIndex = settings.SendModeIndex;
+
+            if (!string.IsNullOrEmpty(settings.WatchedFolder) &&
+                Directory.Exists(settings.WatchedFolder))
+                StartWatching(settings.WatchedFolder);
+
+            // Restore mission selection after loading (contacts populated on demand)
+            if (!string.IsNullOrEmpty(settings.SelectedMissionName))
+            {
+                AvailableMissions.Add(new SelectableMission(
+                    settings.SelectedMissionName,
+                    Uri.TryCreate(settings.SelectedMissionUri, UriKind.Absolute, out var u) ? u : null));
+                _selectedMission = AvailableMissions[0];
+            }
+        }
+
+        // ── Command handlers ─────────────────────────────────────────────────────
+
+        private void OnBrowseFolder()
+        {
+            using (var dlg = new System.Windows.Forms.FolderBrowserDialog
+            {
+                Description = "Select folder to watch for images",
+                ShowNewFolderButton = false
+            })
+            {
+                if (!string.IsNullOrEmpty(_watchedFolder))
+                    dlg.SelectedPath = _watchedFolder;
+
+                if (dlg.ShowDialog() != System.Windows.Forms.DialogResult.OK)
+                    return;
+
+                StartWatching(dlg.SelectedPath);
+            }
+        }
+
+        private void OnStopWatching()
+        {
+            _watcher.Stop();
+            IsWatching = false;
+            StatusText = "Stopped.";
+            RunOnUI(() => Images.Clear());
+        }
+
+        private void OnRetryNoGps()
+        {
+            var entries = _watcher.GetTrackedEntries();
+            foreach (var entry in entries)
+            {
+                if (entry.HasGps || entry.IsOnMap) continue;
+                if (ExifGpsReader.TryReadGps(entry))
+                    PostCotMarker(entry);
+            }
+            RefreshStatus();
+        }
+
+        private void OnRefreshContacts()
+        {
+            var savedUids  = new HashSet<string>(LoadSettings().SelectedContactUids);
+            var contacts   = _contactService?.AllContacts?.ToList()
+                             ?? new List<WinTak.Net.Contacts.Contact>();
+
+            RunOnUI(() =>
+            {
+                AvailableContacts.Clear();
+                foreach (var c in contacts)
+                {
+                    var label = !string.IsNullOrEmpty(c.Name) ? c.Name : c.Uid;
+                    var sc    = new SelectableContact(c.Uid, label)
+                    {
+                        IsSelected = savedUids.Contains(c.Uid)
+                    };
+                    sc.PropertyChanged += OnContactSelectionChanged;
+                    AvailableContacts.Add(sc);
+                }
+
+                if (AvailableContacts.Count == 0)
+                    StatusText = "No contacts found. Ensure WinTAK is connected.";
+            });
+        }
+
+        private void OnContactSelectionChanged(object sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(SelectableContact.IsSelected))
+                SaveSettings();
+        }
+
+        private void OnRefreshMissions()
+        {
+            Task.Run(async () =>
+            {
+                try
+                {
+                    var found = new List<SelectableMission>();
+                    var connections = _communicationService
+                        .GetStreamingConnections()
+                        ?.Where(c => c.Connected && c.Uri != null)
+                        ?? Enumerable.Empty<WinTak.Common.Commo.StreamingConnection>();
+
+                    foreach (var conn in connections)
+                    {
+                        try
+                        {
+                            var list = await _missionsService.GetMissionsAsync(conn.Uri);
+                            if (list == null) continue;
+                            foreach (var m in list)
+                                found.Add(new SelectableMission(m.Name, conn.Uri));
+                        }
+                        catch { /* server unavailable or no missions */ }
+                    }
+
+                    var s      = LoadSettings();
+                    var cur    = _selectedMission;
+
+                    RunOnUI(() =>
+                    {
+                        AvailableMissions.Clear();
+                        foreach (var m in found)
+                            AvailableMissions.Add(m);
+
+                        // Re-select the previously saved mission if it appears in the list
+                        SelectedMission = AvailableMissions.FirstOrDefault(m =>
+                            m.Name == s.SelectedMissionName &&
+                            (s.SelectedMissionUri == null ||
+                             m.ServerUri?.ToString() == s.SelectedMissionUri))
+                            ?? AvailableMissions.FirstOrDefault(m =>
+                                cur != null && m.Name == cur.Name);
+
+                        if (found.Count == 0)
+                            StatusText = "No missions found. Ensure WinTAK is connected to a TAK server.";
+                    });
+                }
+                catch (Exception ex)
+                {
+                    RunOnUI(() => StatusText = $"Error loading missions: {ex.Message}");
+                }
+            });
+        }
+
+        // ── Watcher event handlers ───────────────────────────────────────────────
+
+        private void OnImageAdded(object sender, ImageEntry entry)
+        {
+            RunOnUI(() => Images.Add(entry));
+            if (entry.HasGps) PostCotMarker(entry);
+            RefreshStatus();
+        }
+
+        private void OnImageRemoved(object sender, string filePath)
+        {
+            RunOnUI(() =>
+            {
+                for (int i = Images.Count - 1; i >= 0; i--)
+                {
+                    if (string.Equals(Images[i].FilePath, filePath,
+                        StringComparison.OrdinalIgnoreCase))
+                    {
+                        Images.RemoveAt(i);
+                        break;
+                    }
+                }
+            });
+            RefreshStatus();
+        }
+
+        private void OnImageRenamed(object sender, (string OldPath, string NewPath) rename)
+        {
+            RunOnUI(() =>
+            {
+                for (int i = 0; i < Images.Count; i++)
+                {
+                    if (string.Equals(Images[i].FilePath, rename.OldPath,
+                        StringComparison.OrdinalIgnoreCase))
+                    {
+                        var entry = Images[i];
+                        Images.RemoveAt(i);
+                        Images.Insert(i, entry);
+                        break;
+                    }
+                }
+            });
+        }
+
+        // ── CoT helpers ──────────────────────────────────────────────────────────
+
+        private void PostCotMarker(ImageEntry entry)
+        {
+            if (!entry.HasGps) return;
+            try
+            {
+                // 1. Copy image into WinTAK's attachments folder
+                var attachDir  = Path.Combine(AttachmentsRoot, entry.Uid);
+                Directory.CreateDirectory(attachDir);
+                var attachPath = Path.Combine(attachDir, entry.FileName);
+                if (!File.Exists(attachPath))
+                    File.Copy(entry.FilePath, attachPath, overwrite: false);
+
+                // 2. Build CoT event
+                var now   = DateTime.UtcNow;
+                var stale = now + MarkerStaleness;
+
+                var geoPoint = new GeoPoint(
+                    entry.Latitude.Value,
+                    entry.Longitude.Value,
+                    entry.AltitudeHae,
+                    AltitudeReference.HAE);
+                var cotPoint = new CotPoint(geoPoint);
+                var detail   = BuildDetail(entry, attachPath);
+
+                var cotEvent = new CotEvent(
+                    uid:    entry.Uid,
+                    type:   CotType,
+                    vers:   CotEvent.VERSION_2_0,
+                    point:  cotPoint,
+                    time:   new CoordinatedTime(now),
+                    start:  new CoordinatedTime(now),
+                    stale:  new CoordinatedTime(stale),
+                    how:    CotEvent.HOW_MACHINE_GENERATED,
+                    detail: detail,
+                    opex:   null,
+                    qos:    null,
+                    access: null);
+
+                // 3. Post to local map (always)
+                _cotSender.Process(cotEvent);
+
+                // 4. Network send based on selected mode
+                SendToNetwork(cotEvent);
+
+                entry.IsOnMap = true;
+            }
+            catch (Exception ex)
+            {
+                StatusText = $"Error posting marker: {ex.Message}";
+            }
+        }
+
+        private void SendToNetwork(CotEvent cotEvent)
+        {
+            try
+            {
+                switch (CurrentSendMode)
+                {
+                    case SendMode.Broadcast:
+                        _communicationService.BroadcastCot(cotEvent.ToXml());
+                        break;
+
+                    case SendMode.SelectedContacts:
+                        var uids = AvailableContacts
+                            .Where(c => c.IsSelected)
+                            .Select(c => c.Uid)
+                            .ToList();
+                        if (uids.Count > 0)
+                            _communicationService.SendCot(uids, cotEvent.ToXml());
+                        break;
+
+                    case SendMode.DataSyncMission:
+                        if (_selectedMission != null)
+                            _missionCotSender.SendCoTToServerMissionDest(
+                                null,                        // null = all connected streams
+                                _selectedMission.Name,
+                                cotEvent.ToXml().OuterXml);
+                        break;
+
+                    case SendMode.None:
+                    default:
+                        break;
+                }
+            }
+            catch (Exception ex)
+            {
+                StatusText = $"Send error: {ex.Message}";
+            }
+        }
+
+        private static CotDetail BuildDetail(ImageEntry entry, string attachPath)
+        {
+            var detail = new CotDetail();
+
+            var contact = new CotItem("contact");
+            contact.SetAttribute("callsign", Path.GetFileNameWithoutExtension(entry.FileName));
+            detail.AddChild(contact);
+
+            var remarks = new CotItem("remarks");
+            remarks.InnerText = entry.FileName;
+            detail.AddChild(remarks);
+
+            return detail;
+        }
+
+        // ── Misc helpers ─────────────────────────────────────────────────────────
+
+        private void StartWatching(string folderPath)
+        {
+            try
+            {
+                _watcher.Start(folderPath);
+                WatchedFolder = folderPath;
+                IsWatching    = true;
+                StatusText    = $"Watching: {folderPath}";
+                RunOnUI(() => Images.Clear());
+                SaveSettings();
+            }
+            catch (Exception ex)
+            {
+                StatusText = $"Error: {ex.Message}";
+            }
+        }
+
+        // ── Settings persistence ──────────────────────────────────────────────────
+
+        private sealed class SyncSettings
+        {
+            public string       WatchedFolder        { get; set; }
+            public int          SendModeIndex        { get; set; } = 1;
+            public List<string> SelectedContactUids  { get; set; } = new List<string>();
+            public string       SelectedMissionName  { get; set; }
+            public string       SelectedMissionUri   { get; set; }
+        }
+
+        private void SaveSettings()
+        {
+            try
+            {
+                var doc  = new XmlDocument();
+                var root = doc.CreateElement("ImageFolderSyncSettings");
+                doc.AppendChild(root);
+
+                void AddEl(string tag, string val)
+                {
+                    var el = doc.CreateElement(tag);
+                    el.InnerText = val ?? string.Empty;
+                    root.AppendChild(el);
+                }
+
+                AddEl("WatchedFolder", _watchedFolder);
+                AddEl("SendModeIndex", _sendModeIndex.ToString());
+
+                var uidsEl = doc.CreateElement("SelectedContactUids");
+                foreach (var c in AvailableContacts.Where(c => c.IsSelected))
+                {
+                    var el = doc.CreateElement("Uid");
+                    el.InnerText = c.Uid;
+                    uidsEl.AppendChild(el);
+                }
+                root.AppendChild(uidsEl);
+
+                if (_selectedMission != null)
+                {
+                    AddEl("SelectedMissionName", _selectedMission.Name);
+                    AddEl("SelectedMissionUri",  _selectedMission.ServerUri?.ToString());
+                }
+
+                doc.Save(SettingsPath);
+            }
+            catch { /* non-fatal */ }
+        }
+
+        private static SyncSettings LoadSettings()
+        {
+            var s = new SyncSettings();
+            if (!File.Exists(SettingsPath)) return s;
+            try
+            {
+                var doc = new XmlDocument();
+                doc.Load(SettingsPath);
+                var root = doc.DocumentElement;
+                if (root == null) return s;
+
+                s.WatchedFolder = root["WatchedFolder"]?.InnerText?.Trim();
+                if (int.TryParse(root["SendModeIndex"]?.InnerText, out int mode))
+                    s.SendModeIndex = mode;
+
+                var uidsEl = root["SelectedContactUids"];
+                if (uidsEl != null)
+                    foreach (XmlElement uid in uidsEl.SelectNodes("Uid"))
+                        s.SelectedContactUids.Add(uid.InnerText);
+
+                s.SelectedMissionName = root["SelectedMissionName"]?.InnerText?.Trim();
+                s.SelectedMissionUri  = root["SelectedMissionUri"]?.InnerText?.Trim();
+
+                return s;
+            }
+            catch
+            {
+                // Legacy: plain-text file containing just a folder path
+                try
+                {
+                    var text = File.ReadAllText(SettingsPath).Trim();
+                    if (Directory.Exists(text)) s.WatchedFolder = text;
+                }
+                catch { }
+                return s;
+            }
+        }
+
+        private void RefreshStatus()
+        {
+            if (!IsWatching) return;
+            int total = Images.Count, onMap = 0, noGps = 0;
+            foreach (var img in _watcher.GetTrackedEntries())
+            {
+                if (img.IsOnMap)      onMap++;
+                else if (!img.HasGps) noGps++;
+            }
+            StatusText =
+                $"Watching \u2022 {total} images \u2022 {onMap} on map" +
+                (noGps > 0 ? $" \u2022 {noGps} missing GPS" : string.Empty);
+        }
+
+        private static void RunOnUI(Action action)
+        {
+            if (Application.Current?.Dispatcher == null) { action(); return; }
+            if (Application.Current.Dispatcher.CheckAccess()) action();
+            else Application.Current.Dispatcher.Invoke(action);
+        }
+
+        private void RaisePropertyChanged(string propertyName) =>
+            OnPropertyChanged(new PropertyChangedEventArgs(propertyName));
+
+        // ── IDisposable ──────────────────────────────────────────────────────────
+
+        public void Dispose()
+        {
+            _watcher.ImageAdded   -= OnImageAdded;
+            _watcher.ImageRemoved -= OnImageRemoved;
+            _watcher.ImageRenamed -= OnImageRenamed;
+            _watcher.Dispose();
+
+            foreach (var c in AvailableContacts)
+                c.PropertyChanged -= OnContactSelectionChanged;
+        }
+    }
+
+    // ── Minimal ICommand ──────────────────────────────────────────────────────────
+
+    internal sealed class RelayCommand : ICommand
+    {
+        private readonly Action      _execute;
+        private readonly Func<bool>  _canExecute;
+
+        public RelayCommand(Action execute, Func<bool> canExecute = null)
+        {
+            _execute    = execute ?? throw new ArgumentNullException(nameof(execute));
+            _canExecute = canExecute;
+        }
+
+        public event EventHandler CanExecuteChanged
+        {
+            add    => System.Windows.Input.CommandManager.RequerySuggested += value;
+            remove => System.Windows.Input.CommandManager.RequerySuggested -= value;
+        }
+
+        public bool CanExecute(object parameter) => _canExecute?.Invoke() ?? true;
+        public void Execute(object parameter)     => _execute();
+    }
+}

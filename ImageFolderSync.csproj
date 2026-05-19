@@ -1,0 +1,169 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props"
+          Condition="Exists('$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props')" />
+
+  <PropertyGroup>
+    <Configuration Condition=" '$(Configuration)' == '' ">Debug</Configuration>
+    <Platform Condition=" '$(Platform)' == '' ">AnyCPU</Platform>
+    <ProjectGuid>{A1B2C3D4-E5F6-7890-ABCD-EF1234567890}</ProjectGuid>
+    <OutputType>Library</OutputType>
+    <AppDesignerFolder>Properties</AppDesignerFolder>
+    <RootNamespace>ImageFolderSync</RootNamespace>
+    <AssemblyName>ImageFolderSync</AssemblyName>
+    <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
+    <FileAlignment>512</FileAlignment>
+    <Deterministic>true</Deterministic>
+    <AutoGenerateBindingRedirects>false</AutoGenerateBindingRedirects>
+  </PropertyGroup>
+
+  <!-- WinTAK DLLs are AMD64 — target x64; disable shared Roslyn compiler     -->
+  <!-- to prevent MSB3021 "user-mapped section" lock errors between builds.    -->
+  <PropertyGroup>
+    <PlatformTarget>x64</PlatformTarget>
+    <UseSharedCompilation>false</UseSharedCompilation>
+  </PropertyGroup>
+
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
+    <DebugSymbols>true</DebugSymbols>
+    <DebugType>full</DebugType>
+    <Optimize>false</Optimize>
+    <OutputPath>bin\Debug\</OutputPath>
+    <DefineConstants>DEBUG;TRACE</DefineConstants>
+    <ErrorReport>prompt</ErrorReport>
+    <WarningLevel>4</WarningLevel>
+  </PropertyGroup>
+
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|AnyCPU' ">
+    <DebugType>pdbonly</DebugType>
+    <Optimize>true</Optimize>
+    <OutputPath>bin\Release\</OutputPath>
+    <DefineConstants>TRACE</DefineConstants>
+    <ErrorReport>prompt</ErrorReport>
+    <WarningLevel>4</WarningLevel>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Standard .NET / WPF references -->
+    <Reference Include="PresentationCore" />
+    <Reference Include="PresentationFramework" />
+    <Reference Include="System" />
+    <Reference Include="System.ComponentModel.Composition" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Xaml" />
+    <Reference Include="System.Xml" />
+    <Reference Include="WindowsBase" />
+  </ItemGroup>
+
+  <!--
+    WinTAK SDK DLLs — copied from D:\Apps\ into libs\
+    (libs\ is git-ignored; each developer populates from their WinTAK install)
+  -->
+  <ItemGroup>
+    <Reference Include="TAK.Engine">
+      <HintPath>libs\TAK.Engine.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="WinTak.Framework">
+      <HintPath>libs\WinTak.Framework.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="WinTak.Common">
+      <HintPath>libs\WinTak.Common.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="WinTak.CursorOnTarget">
+      <HintPath>libs\WinTak.CursorOnTarget.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="WinTak.Net">
+      <HintPath>libs\WinTak.Net.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <!-- Prism 6.3 shipped with WinTAK 5.6 -->
+    <Reference Include="Prism">
+      <HintPath>libs\Prism.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="Prism.Mef.Wpf">
+      <HintPath>libs\Prism.Mef.Wpf.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="Prism.Wpf">
+      <HintPath>libs\Prism.Wpf.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="Properties\AssemblyInfo.cs" />
+    <Compile Include="ImageSyncButton.cs" />
+    <Compile Include="ImageSyncModule.cs" />
+    <Compile Include="Models\ImageEntry.cs" />
+    <Compile Include="Models\SelectableContact.cs" />
+    <Compile Include="Models\SelectableMission.cs" />
+    <Compile Include="Models\SendMode.cs" />
+    <Compile Include="Services\ExifGpsReader.cs" />
+    <Compile Include="Services\FolderWatcherService.cs" />
+    <Compile Include="ViewModels\ImageSyncDockPane.cs" />
+    <Compile Include="Views\ImageSyncView.xaml.cs">
+      <DependentUpon>ImageSyncView.xaml</DependentUpon>
+    </Compile>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Page Include="Views\ImageSyncView.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\Large.png" />
+    <Resource Include="Assets\Small.png" />
+  </ItemGroup>
+
+  <!--
+    Post-build (Debug only): copy DLL into the local WinTAK Plugins folder for live testing.
+    WinTAK scans D:\Apps\Plugins\ for DLL files at startup.
+  -->
+  <Target Name="DeployPlugin" AfterTargets="Build"
+          Condition="'$(Configuration)' == 'Debug'">
+    <PropertyGroup>
+      <PluginDir>D:\Apps\Plugins\</PluginDir>
+    </PropertyGroup>
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(PluginDir)" />
+    <Copy SourceFiles="$(TargetDir)$(TargetName).pdb"
+          DestinationFolder="$(PluginDir)"
+          Condition="Exists('$(TargetDir)$(TargetName).pdb')" />
+  </Target>
+
+  <!--
+    Post-build (Release only): produce a self-contained .wpk that can be
+    installed on any WinTAK system via Plugins Manager (no SDK required).
+
+    A .wpk is a ZIP containing:
+      ImageFolderSync.dll   — the compiled plugin
+      MANIFEST.xml          — package metadata read by WinTAK
+
+    The package is written to bin\Release\ImageFolderSync-v$(WpkVersion).wpk.
+    Bump WpkVersion in the PropertyGroup below when releasing a new version.
+  -->
+  <PropertyGroup>
+    <WpkVersion>1.1</WpkVersion>
+    <WpkName>ImageFolderSync-$(WpkVersion)-5.6.0.151</WpkName>
+    <WpkOut>$(OutputPath)$(WpkName).wpk</WpkOut>
+  </PropertyGroup>
+
+  <Target Name="PackageWpk" AfterTargets="Build"
+          Condition="'$(Configuration)' == 'Release'">
+
+    <!-- Zip DLL + manifest into the .wpk via build-wpk.py -->
+    <Exec Command="python &quot;$(MSBuildProjectDirectory)\build-wpk.py&quot; $(WpkVersion) 5.6.0.151 &quot;$(TargetPath)&quot; &quot;$(MSBuildProjectDirectory)\Assets&quot; &quot;$(WpkOut)&quot;" />
+
+    <Message Text="Plugin package: $(WpkOut)" Importance="High" />
+  </Target>
+
+  <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+</Project>
