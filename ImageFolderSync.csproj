@@ -106,6 +106,7 @@
     <Compile Include="Models\SendMode.cs" />
     <Compile Include="Services\ExifGpsReader.cs" />
     <Compile Include="Services\FolderWatcherService.cs" />
+    <Compile Include="Services\SentImageStore.cs" />
     <Compile Include="ViewModels\ImageSyncDockPane.cs" />
     <Compile Include="Views\ImageSyncView.xaml.cs">
       <DependentUpon>ImageSyncView.xaml</DependentUpon>
