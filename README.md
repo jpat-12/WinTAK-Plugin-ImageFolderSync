@@ -16,6 +16,8 @@ A WinTAK plugin that watches a folder for GPS-tagged photos and automatically pl
   - **DataSync mission** — pushes into a mission feed on a connected TAK server
 - **Attachment support** — images are linked to their map marker and accessible via the marker detail popup
 - **Persistent settings** — watched folder, send mode, selected contacts, and selected mission are saved across restarts
+- **Send once** — each photo is sent over the network only once, even across WinTAK restarts. Sent photos are recorded by SHA-256 of the file in `%APPDATA%\WinTAK\ImageFolderSync.sent`; delete that file to allow everything to be sent again
+- **Incoming photos** — image CoT (`b-i-x-i`) from other TAK users is shown as a marker on the local map with the photo (JPEG/PNG up to 20 MB) saved as its attachment. It is not passed to WinTAK's own image handler, which crashes on photos from senders it does not know
 
 ---
 
