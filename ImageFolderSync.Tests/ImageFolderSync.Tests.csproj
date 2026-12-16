@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Tests for Services/ExifGpsReader.cs. ExifGpsReader uses WPF's BitmapDecoder (WIC), so
+       the tests target net8.0-windows and run on Windows only:  dotnet test ImageFolderSync.Tests
+       They need no WinTAK DLLs. Not part of ImageFolderSync.sln, so the plugin build is unchanged.
+       Test images are generated in memory (SyntheticJpeg.cs); no photos are committed. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <!-- With Microsoft's .NET SDK this also lets the project compile (not run) off Windows. -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <IsPackable>false</IsPackable>
+    <Nullable>disable</Nullable>
+    <RootNamespace>ImageFolderSync.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Services\ExifGpsReader.cs;..\Models\ImageEntry.cs" Link="Linked\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+
+</Project>
