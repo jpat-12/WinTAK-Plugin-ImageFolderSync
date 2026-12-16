@@ -42,7 +42,8 @@ namespace ImageFolderSync.Services
         private static readonly HashSet<string> SupportedExtensions = new HashSet<string>(
             StringComparer.OrdinalIgnoreCase)
         {
-            ".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp"
+            ".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp",
+            ".heic", ".heif", ".hif"   // HEIF from newer iPhones / Android phones
         };
 
         // ── Public API ───────────────────────────────────────────────────────────

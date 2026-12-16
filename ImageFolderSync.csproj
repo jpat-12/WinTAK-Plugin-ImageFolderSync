@@ -104,12 +104,17 @@
     <Compile Include="Models\SelectableContact.cs" />
     <Compile Include="Models\SelectableMission.cs" />
     <Compile Include="Models\SendMode.cs" />
+    <Compile Include="Models\TimeWindow.cs" />
+    <Compile Include="Services\AttachmentWriter.cs" />
+    <Compile Include="Services\HeifExifReader.cs" />
+    <Compile Include="Services\TiffExifParser.cs" />
     <Compile Include="Services\ExifGpsReader.cs" />
     <Compile Include="Services\FolderWatcherService.cs" />
     <Compile Include="ViewModels\ImageSyncDockPane.cs" />
     <Compile Include="Views\ImageSyncView.xaml.cs">
       <DependentUpon>ImageSyncView.xaml</DependentUpon>
     </Compile>
+    <Compile Include="Views\ThumbnailConverter.cs" />
   </ItemGroup>
 
   <ItemGroup>
@@ -151,7 +156,7 @@
     Bump WpkVersion in the PropertyGroup below when releasing a new version.
   -->
   <PropertyGroup>
-    <WpkVersion>1.1</WpkVersion>
+    <WpkVersion>1.1.1</WpkVersion>
     <WpkName>ImageFolderSync-$(WpkVersion)-5.6.0.151</WpkName>
     <WpkOut>$(OutputPath)$(WpkName).wpk</WpkOut>
   </PropertyGroup>

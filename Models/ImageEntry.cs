@@ -29,6 +29,16 @@ namespace ImageFolderSync.Models
         /// <summary>UTC timestamp when the image was detected / added.</summary>
         public DateTime DetectedAt { get; }
 
+        /// <summary>
+        /// UTC time the photo was taken: EXIF DateTimeOriginal, else the file's last-write time.
+        /// Null until <see cref="Services.ExifGpsReader"/> has read the file. Used by the time-window filter.
+        /// </summary>
+        public DateTime? TakenAtUtc { get; set; }
+
+        /// <summary>Local-time label for the thumbnail strip, or empty when the time is unknown.</summary>
+        public string TakenAtLabel =>
+            TakenAtUtc.HasValue ? TakenAtUtc.Value.ToLocalTime().ToString("MM-dd HH:mm") : string.Empty;
+
         /// <summary>True when the marker has been successfully sent to the WinTAK map.</summary>
         public bool IsOnMap { get; set; }
 

@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Tests for the plugin's pure-managed logic: the HEIF container reader, the TIFF/EXIF
+       GPS + capture-time parser and the time-window filter. No WPF and no WinTAK DLLs, so
+       they run on any OS:  dotnet test ImageFolderSync.Core.Tests
+       Not part of ImageFolderSync.sln, so the plugin build is unchanged. Every test file
+       (TIFF, HEIF) is generated in memory by SyntheticExif.cs; no photos are committed. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <Nullable>disable</Nullable>
+    <RootNamespace>ImageFolderSync.Core.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Services\HeifExifReader.cs;..\Services\TiffExifParser.cs;..\Models\TimeWindow.cs"
+             Link="Linked\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+
+</Project>

@@ -4,12 +4,15 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:vm="clr-namespace:ImageFolderSync.ViewModels"
+             xmlns:views="clr-namespace:ImageFolderSync.Views"
              mc:Ignorable="d"
              d:DesignHeight="600" d:DesignWidth="320"
              Background="#FF1E1E1E"
              Foreground="#FFDCDCDC">
 
     <UserControl.Resources>
+
+        <views:ThumbnailConverter x:Key="ThumbnailConverter" DecodeHeight="72"/>
 
         <!-- ── Colours ──────────────────────────────────────────────────────── -->
         <SolidColorBrush x:Key="DarkBg"         Color="#FF1E1E1E"/>
@@ -126,6 +129,36 @@
             <Setter Property="FontSize"     Value="10.5"/>
         </Style>
 
+        <!-- ── Thumbnail strip item ─────────────────────────────────────────── -->
+        <Style x:Key="ThumbnailItem" TargetType="ListBoxItem">
+            <Setter Property="Background"      Value="Transparent"/>
+            <Setter Property="BorderBrush"     Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="2"/>
+            <Setter Property="Padding"         Value="1"/>
+            <Setter Property="Margin"          Value="0,0,4,0"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="3"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="BorderBrush" Value="#FF555555"/>
+                </Trigger>
+                <Trigger Property="IsSelected" Value="True">
+                    <Setter Property="BorderBrush" Value="#FF007ACC"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
         <!-- ── Status dot ───────────────────────────────────────────────────── -->
         <Style x:Key="StatusDotStyle" TargetType="Ellipse">
             <Setter Property="Width"             Value="8"/>
@@ -143,7 +176,9 @@
             <RowDefinition Height="Auto"/>  <!-- 1: Action buttons -->
             <RowDefinition Height="Auto"/>  <!-- 2: Auto-send      -->
             <RowDefinition Height="Auto"/>  <!-- 3: Status bar     -->
-            <RowDefinition Height="*"/>     <!-- 4: Image list     -->
+            <RowDefinition Height="Auto"/>  <!-- 4: Time filter    -->
+            <RowDefinition Height="Auto"/>  <!-- 5: Thumbnails     -->
+            <RowDefinition Height="*"/>     <!-- 6: Image list     -->
         </Grid.RowDefinitions>
 
         <!-- ── Row 0: Folder picker ──────────────────────────────────────────── -->
@@ -314,8 +349,105 @@
                        ToolTip="{Binding StatusText}"/>
         </Border>
 
-        <!-- ── Row 4: Image list ─────────────────────────────────────────────── -->
-        <ListView Grid.Row="4"
+        <!-- ── Row 4: Time-window filter ─────────────────────────────────────── -->
+        <Grid Grid.Row="4" Margin="0,0,0,4">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+
+            <TextBlock Grid.Column="0"
+                       Text="Taken:"
+                       Foreground="{StaticResource DimText}"
+                       FontSize="11"
+                       VerticalAlignment="Center"
+                       Margin="0,0,8,0"/>
+
+            <ComboBox Grid.Column="1"
+                      ItemsSource="{Binding TimeWindowOptions}"
+                      DisplayMemberPath="Label"
+                      SelectedIndex="{Binding SelectedTimeWindowIndex, Mode=TwoWay}"
+                      Style="{StaticResource DarkComboBox}"
+                      ToolTip="Show only photos taken in this window (EXIF capture time, else file time)"/>
+
+            <TextBlock Grid.Column="2"
+                       Text="{Binding FilterSummary}"
+                       Foreground="{StaticResource DimText}"
+                       FontSize="10.5"
+                       VerticalAlignment="Center"
+                       Margin="8,0,0,0"/>
+        </Grid>
+
+        <!-- ── Row 5: Thumbnail strip ────────────────────────────────────────── -->
+        <!-- Shares the list's filtered view, so both show the same photos and selection. -->
+        <ListBox Grid.Row="5"
+                 ItemsSource="{Binding Images}"
+                 SelectedItem="{Binding SelectedImage, Mode=TwoWay}"
+                 SelectionMode="Single"
+                 Background="#FF252525"
+                 BorderBrush="#FF444444"
+                 BorderThickness="1"
+                 Height="112"
+                 Margin="0,0,0,6"
+                 Padding="2"
+                 ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                 ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                 VirtualizingPanel.IsVirtualizing="True"
+                 VirtualizingPanel.VirtualizationMode="Recycling"
+                 ItemContainerStyle="{StaticResource ThumbnailItem}">
+            <ListBox.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <VirtualizingStackPanel Orientation="Horizontal"/>
+                </ItemsPanelTemplate>
+            </ListBox.ItemsPanel>
+            <ListBox.ItemTemplate>
+                <DataTemplate>
+                    <StackPanel Width="84" ToolTip="{Binding FilePath}">
+                        <Grid Height="72" Background="#FF1A1A1A">
+                            <!-- Placeholder when Windows cannot decode the file (e.g. HEIC without the HEIF extension) -->
+                            <TextBlock Text="{Binding FileName}"
+                                       Foreground="{StaticResource DimText}"
+                                       FontSize="9"
+                                       TextWrapping="Wrap"
+                                       TextAlignment="Center"
+                                       VerticalAlignment="Center"
+                                       Margin="2"/>
+                            <Image Source="{Binding FilePath, Converter={StaticResource ThumbnailConverter}}"
+                                   Stretch="Uniform"/>
+                            <Ellipse Width="8" Height="8"
+                                     HorizontalAlignment="Right" VerticalAlignment="Top"
+                                     Margin="0,3,3,0">
+                                <Ellipse.Style>
+                                    <Style TargetType="Ellipse">
+                                        <Setter Property="Fill" Value="{StaticResource GrayDot}"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Status}" Value="On Map">
+                                                <Setter Property="Fill" Value="{StaticResource GreenDot}"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding Status}" Value="No GPS">
+                                                <Setter Property="Fill" Value="{StaticResource RedDot}"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding Status}" Value="Pending">
+                                                <Setter Property="Fill" Value="{StaticResource OrangeDot}"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Ellipse.Style>
+                            </Ellipse>
+                        </Grid>
+                        <TextBlock Text="{Binding TakenAtLabel}"
+                                   Foreground="{StaticResource DimText}"
+                                   FontSize="9.5"
+                                   HorizontalAlignment="Center"
+                                   Margin="0,2,0,0"/>
+                    </StackPanel>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+
+        <!-- ── Row 6: Image list ─────────────────────────────────────────────── -->
+        <ListView Grid.Row="6"
                   ItemsSource="{Binding Images}"
                   SelectedItem="{Binding SelectedImage, Mode=TwoWay}"
                   SelectionMode="Single"

@@ -8,6 +8,9 @@ A WinTAK plugin that watches a folder for GPS-tagged photos and automatically pl
 
 - **Automatic folder watching** — monitors a selected folder for new images in real time
 - **GPS EXIF extraction** — reads latitude, longitude, and altitude directly from image metadata
+- **HEIC/HEIF photos** — `.heic`/`.heif`/`.hif` files from newer iPhones and Android phones are watched too. Their GPS and capture time are read by a built-in parser (no codec or extra package needed). When Windows has the free *HEIF Image Extensions* (and *HEVC Video Extensions*) from the Microsoft Store, the marker's attachment is saved as a JPEG so it opens in WinTAK and on ATAK/iTAK; without them the original `.heic` is attached and the thumbnail shows the file name
+- **Thumbnail strip** — a scrollable row of thumbnails above the list; click one to select it and pan to its marker
+- **Time-window filter** — show only photos taken in the last 15 min / hour / 6 h / 24 h / 7 days (EXIF capture time, else the file's modified time). The filter applies to the thumbnails and the list and is saved with the other settings
 - **Map markers** — places a marker for each geotagged image; clicking a marker in the list pans the map to it
 - **Flexible auto-send** — choose how new markers are distributed:
   - **None** — local map only
@@ -44,7 +47,8 @@ A WinTAK plugin that watches a folder for GPS-tagged photos and automatically pl
    - Select **DataSync mission**, click **Refresh** to load missions from connected TAK servers, then pick one from the dropdown
 4. Drop GPS-tagged images into the watched folder — markers appear on the map automatically
 5. Use **Retry Missing GPS** to re-attempt EXIF reading on any images that had no coordinates when first detected
-6. Click a row in the list to pan the map to that marker
+6. Click a row in the list, or a thumbnail, to pan the map to that marker
+7. Use the **Taken** drop-down to limit the thumbnails and list to recent photos. Photos outside the window stay on the map; only the pane is filtered
 
 ### Status indicators
 
@@ -91,6 +95,16 @@ Prism.Wpf.dll
 1. Bump `<WpkVersion>` in `ImageFolderSync.csproj`
 2. Build in Release configuration
 3. Create a GitHub release, tag it (e.g. `v1.2`), and attach the `.wpk` from `bin\Release\`
+
+### Portable logic tests
+
+`ImageFolderSync.Core.Tests/` covers the logic that needs neither WPF nor WinTAK: the HEIF container reader, the TIFF/EXIF GPS and capture-time parser, and the time-window filter. Every test file is generated in memory with made-up coordinates. It targets plain `net8.0`, so it runs on any OS:
+
+```
+dotnet test ImageFolderSync.Core.Tests
+```
+
+It is not part of `ImageFolderSync.sln`.
 
 ---
 
