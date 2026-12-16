@@ -31,7 +31,7 @@ namespace ImageFolderSync.Models
 
         /// <summary>
         /// UTC time the photo was taken: EXIF DateTimeOriginal, else the file's last-write time.
-        /// Null until <see cref="Services.ExifGpsReader"/> has read the file. Used by the time-window filter.
+        /// Null until the file has been read (PhotoMetadataReader). Used by the time-window filter.
         /// </summary>
         public DateTime? TakenAtUtc { get; set; }
 

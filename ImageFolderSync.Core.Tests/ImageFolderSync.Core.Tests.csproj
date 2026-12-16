@@ -13,7 +13,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="..\Services\HeifExifReader.cs;..\Services\TiffExifParser.cs;..\Models\TimeWindow.cs"
+    <Compile Include="..\Services\HeifExifReader.cs;..\Services\JpegExifReader.cs;..\Services\TiffExifParser.cs;..\Models\TimeWindow.cs"
              Link="Linked\%(Filename)%(Extension)" />
   </ItemGroup>
 

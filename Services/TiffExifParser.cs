@@ -138,7 +138,7 @@ namespace ImageFolderSync.Services
             double latitude  = lat.Value * (IsNegativeRef(latRef) ? -1 : 1);
             double longitude = lon.Value * (IsNegativeRef(lonRef) ? -1 : 1);
 
-            // Same validity rules as the WIC path in ExifGpsReader.
+            // Same validity rules as the WIC path in ExifGpsReader (JPEG/PNG/TIFF).
             if (latitude == 0 && longitude == 0) return;
             if (Math.Abs(latitude) > 90 || Math.Abs(longitude) > 180) return;
 

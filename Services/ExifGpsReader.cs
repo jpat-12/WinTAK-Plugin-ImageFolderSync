@@ -5,11 +5,8 @@ using ImageFolderSync.Models;
 namespace ImageFolderSync.Services
 {
     /// <summary>
-    /// Reads GPS EXIF metadata and the capture time from image files.
-    /// JPEG/TIFF/PNG go through WPF's BitmapMetadata (WIC query paths per the EXIF/IFD spec).
-    /// HEIF/HEIC goes through <see cref="HeifExifReader"/> + <see cref="TiffExifParser"/>, a
-    /// managed parser, because WIC can only open HEIC when the optional Microsoft HEIF/HEVC
-    /// extensions are installed.
+    /// Reads GPS EXIF metadata from JPEG/TIFF image files using WPF's BitmapMetadata.
+    /// All query paths follow the EXIF/IFD spec accessible via WIC metadata providers.
     /// </summary>
     public static class ExifGpsReader
     {
@@ -20,13 +17,10 @@ namespace ImageFolderSync.Services
         private const string QueryLon    = "/app1/ifd/gps/{uint=4}";
         private const string QueryAltRef = "/app1/ifd/gps/{uint=5}";
         private const string QueryAlt    = "/app1/ifd/gps/{uint=6}";
-        private const string QueryDateTimeOriginal   = "/app1/ifd/exif/{ushort=36867}";
-        private const string QueryOffsetTimeOriginal = "/app1/ifd/exif/{ushort=36881}";
 
         /// <summary>
         /// Attempts to populate <see cref="ImageEntry.Latitude"/>, <see cref="ImageEntry.Longitude"/>,
         /// and <see cref="ImageEntry.AltitudeHae"/> from the file's EXIF GPS tags.
-        /// Also sets <see cref="ImageEntry.TakenAtUtc"/> (EXIF DateTimeOriginal, else file time).
         /// Returns true when GPS coordinates were successfully extracted.
         /// </summary>
         public static bool TryReadGps(ImageEntry entry)
@@ -39,21 +33,15 @@ namespace ImageFolderSync.Services
                     System.IO.FileAccess.Read,
                     System.IO.FileShare.ReadWrite))
                 {
-                    if (HeifExifReader.IsHeifExtension(entry.FilePath) || HeifExifReader.LooksLikeHeif(stream))
-                        return TryReadHeif(entry, stream);
-                    stream.Position = 0;
-
                     var decoder = BitmapDecoder.Create(
                         stream,
                         BitmapCreateOptions.IgnoreColorProfile,
                         BitmapCacheOption.None);
 
-                    if (decoder.Frames.Count == 0) { SetFileTimeIfUnknown(entry); return false; }
+                    if (decoder.Frames.Count == 0) return false;
 
                     var metadata = decoder.Frames[0].Metadata as BitmapMetadata;
-                    if (metadata == null) { SetFileTimeIfUnknown(entry); return false; }
-
-                    entry.TakenAtUtc = ReadCaptureTime(metadata) ?? FileTimeUtc(entry.FilePath);
+                    if (metadata == null) return false;
 
                     var lat = ReadDmsRational(metadata, QueryLat);
                     var latRef = metadata.GetQuery(QueryLatRef) as string;
@@ -79,23 +67,8 @@ namespace ImageFolderSync.Services
             catch
             {
                 // File locked, not a supported image, or no EXIF — treat as no GPS
-                SetFileTimeIfUnknown(entry);
                 return false;
             }
-        }
-
-        private static bool TryReadHeif(ImageEntry entry, System.IO.Stream stream)
-        {
-            var tiff = HeifExifReader.TryReadExifTiff(stream);
-            var info = TiffExifParser.Parse(tiff);
-
-            entry.TakenAtUtc = info?.CapturedAtUtc ?? FileTimeUtc(entry.FilePath);
-            if (info == null || !info.HasGps) return false;
-
-            entry.Latitude    = info.Latitude;
-            entry.Longitude   = info.Longitude;
-            entry.AltitudeHae = info.AltitudeHae;
-            return true;
         }
 
         // ── Helpers ─────────────────────────────────────────────────────────────
@@ -148,38 +121,6 @@ namespace ImageFolderSync.Services
             catch { /* ignore */ }
 
             return 0;
-        }
-
-        private static DateTime? ReadCaptureTime(BitmapMetadata meta)
-        {
-            try
-            {
-                return TiffExifParser.ParseExifDateTime(
-                    meta.GetQuery(QueryDateTimeOriginal) as string,
-                    meta.GetQuery(QueryOffsetTimeOriginal) as string,
-                    TimeZoneInfo.Local);
-            }
-            catch
-            {
-                return null;
-            }
-        }
-
-        private static void SetFileTimeIfUnknown(ImageEntry entry)
-        {
-            if (entry.TakenAtUtc == null) entry.TakenAtUtc = FileTimeUtc(entry.FilePath);
-        }
-
-        private static DateTime? FileTimeUtc(string path)
-        {
-            try
-            {
-                return System.IO.File.Exists(path) ? System.IO.File.GetLastWriteTimeUtc(path) : (DateTime?)null;
-            }
-            catch
-            {
-                return null;
-            }
         }
 
         private static bool IsNegativeRef(string refValue)

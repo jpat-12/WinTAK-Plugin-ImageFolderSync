@@ -107,6 +107,8 @@
     <Compile Include="Models\TimeWindow.cs" />
     <Compile Include="Services\AttachmentWriter.cs" />
     <Compile Include="Services\HeifExifReader.cs" />
+    <Compile Include="Services\JpegExifReader.cs" />
+    <Compile Include="Services\PhotoMetadataReader.cs" />
     <Compile Include="Services\TiffExifParser.cs" />
     <Compile Include="Services\ExifGpsReader.cs" />
     <Compile Include="Services\FolderWatcherService.cs" />

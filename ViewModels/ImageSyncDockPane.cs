@@ -321,7 +321,7 @@ namespace ImageFolderSync.ViewModels
             foreach (var entry in entries)
             {
                 if (entry.HasGps || entry.IsOnMap) continue;
-                if (ExifGpsReader.TryReadGps(entry))
+                if (PhotoMetadataReader.TryRead(entry))
                     PostCotMarker(entry);
             }
             RefreshStatus();

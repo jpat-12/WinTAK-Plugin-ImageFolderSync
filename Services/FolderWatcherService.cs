@@ -211,7 +211,7 @@ namespace ImageFolderSync.Services
                 _tracked[filePath] = entry;
             }
 
-            ExifGpsReader.TryReadGps(entry);
+            PhotoMetadataReader.TryRead(entry);
             ImageAdded?.Invoke(this, entry);
         }
 
