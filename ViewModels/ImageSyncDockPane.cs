@@ -7,7 +7,9 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Data;
 using System.Windows.Input;
+using System.Windows.Threading;
 using System.Xml;
 using TAKEngine.Core;
 using Prism.Events;
@@ -115,6 +117,68 @@ namespace ImageFolderSync.ViewModels
             }
         }
 
+        // ── Time-window filter (list + thumbnail strip) ──────────────────────────
+
+        public IReadOnlyList<TimeWindow> TimeWindowOptions => TimeWindow.Options;
+
+        private int _timeWindowIndex;  // default: All photos
+        public int SelectedTimeWindowIndex
+        {
+            get => _timeWindowIndex;
+            set
+            {
+                if (_timeWindowIndex == value) return;
+                _timeWindowIndex = value;
+                RaisePropertyChanged(nameof(SelectedTimeWindowIndex));
+                ApplyTimeWindow();
+                SaveSettings();
+            }
+        }
+
+        private int _visibleImageCount;
+        /// <summary>"12 of 40 photos" when a window is active, else "40 photos".</summary>
+        public string FilterSummary =>
+            TimeWindow.At(_timeWindowIndex).Length == null
+                ? $"{Images.Count} photos"
+                : $"{_visibleImageCount} of {Images.Count} photos";
+
+        private ICollectionView _imagesView;
+        private DispatcherTimer _timeWindowTimer;
+
+        // A sliding window ("last hour") has to be re-applied as time passes.
+        private static readonly TimeSpan TimeWindowRefreshInterval = TimeSpan.FromMinutes(1);
+
+        private void InitTimeWindowFilter()
+        {
+            _imagesView = CollectionViewSource.GetDefaultView(Images);
+            _imagesView.Filter = o =>
+                o is ImageEntry e &&
+                TimeWindow.At(_timeWindowIndex).Contains(e.TakenAtUtc, DateTime.UtcNow);
+
+            Images.CollectionChanged += (s, e) => UpdateFilterSummary();
+
+            if (Application.Current?.Dispatcher != null)
+            {
+                _timeWindowTimer = new DispatcherTimer(
+                    TimeWindowRefreshInterval, DispatcherPriority.Background,
+                    (s, e) => { if (TimeWindow.At(_timeWindowIndex).Length != null) ApplyTimeWindow(); },
+                    Application.Current.Dispatcher);
+                _timeWindowTimer.Start();
+            }
+        }
+
+        private void ApplyTimeWindow() => RunOnUI(() =>
+        {
+            _imagesView?.Refresh();
+            UpdateFilterSummary();
+        });
+
+        private void UpdateFilterSummary()
+        {
+            _visibleImageCount = _imagesView?.Cast<object>().Count() ?? Images.Count;
+            RaisePropertyChanged(nameof(FilterSummary));
+        }
+
         // ── Auto-send state ──────────────────────────────────────────────────────
 
         public IReadOnlyList<string> SendModeOptions => SendModeLabels;
@@ -206,6 +270,8 @@ namespace ImageFolderSync.ViewModels
 
             var settings = LoadSettings();
             _sendModeIndex = settings.SendModeIndex;
+            _timeWindowIndex = settings.TimeWindowIndex;
+            RunOnUI(InitTimeWindowFilter);
 
             if (!string.IsNullOrEmpty(settings.WatchedFolder) &&
                 Directory.Exists(settings.WatchedFolder))
@@ -255,7 +321,7 @@ namespace ImageFolderSync.ViewModels
             foreach (var entry in entries)
             {
                 if (entry.HasGps || entry.IsOnMap) continue;
-                if (ExifGpsReader.TryReadGps(entry))
+                if (PhotoMetadataReader.TryRead(entry))
                     PostCotMarker(entry);
             }
             RefreshStatus();
@@ -395,12 +461,10 @@ namespace ImageFolderSync.ViewModels
             if (!entry.HasGps) return;
             try
             {
-                // 1. Copy image into WinTAK's attachments folder
+                // 1. Copy image into WinTAK's attachments folder (HEIC becomes JPEG when
+                //    Windows can decode it, so the attachment opens in WinTAK and on receivers)
                 var attachDir  = Path.Combine(AttachmentsRoot, entry.Uid);
-                Directory.CreateDirectory(attachDir);
-                var attachPath = Path.Combine(attachDir, entry.FileName);
-                if (!File.Exists(attachPath))
-                    File.Copy(entry.FilePath, attachPath, overwrite: false);
+                var attachPath = AttachmentWriter.WriteAttachment(entry.FilePath, attachDir);
 
                 // 2. Build CoT event
                 var now   = DateTime.UtcNow;
@@ -523,6 +587,7 @@ namespace ImageFolderSync.ViewModels
             public List<string> SelectedContactUids  { get; set; } = new List<string>();
             public string       SelectedMissionName  { get; set; }
             public string       SelectedMissionUri   { get; set; }
+            public int          TimeWindowIndex      { get; set; }
         }
 
         private void SaveSettings()
@@ -542,6 +607,7 @@ namespace ImageFolderSync.ViewModels
 
                 AddEl("WatchedFolder", _watchedFolder);
                 AddEl("SendModeIndex", _sendModeIndex.ToString());
+                AddEl("TimeWindowIndex", _timeWindowIndex.ToString());
 
                 var uidsEl = doc.CreateElement("SelectedContactUids");
                 foreach (var c in AvailableContacts.Where(c => c.IsSelected))
@@ -577,6 +643,9 @@ namespace ImageFolderSync.ViewModels
                 s.WatchedFolder = root["WatchedFolder"]?.InnerText?.Trim();
                 if (int.TryParse(root["SendModeIndex"]?.InnerText, out int mode))
                     s.SendModeIndex = mode;
+                if (int.TryParse(root["TimeWindowIndex"]?.InnerText, out int window) &&
+                    window >= 0 && window < TimeWindow.Options.Count)
+                    s.TimeWindowIndex = window;
 
                 var uidsEl = root["SelectedContactUids"];
                 if (uidsEl != null)
@@ -633,6 +702,7 @@ namespace ImageFolderSync.ViewModels
             _watcher.ImageRemoved -= OnImageRemoved;
             _watcher.ImageRenamed -= OnImageRenamed;
             _watcher.Dispose();
+            _timeWindowTimer?.Stop();
 
             foreach (var c in AvailableContacts)
                 c.PropertyChanged -= OnContactSelectionChanged;
