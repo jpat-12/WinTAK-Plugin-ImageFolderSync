@@ -11,6 +11,9 @@ namespace ImageFolderSync.Models
         /// <summary>Unique CoT UID used for this image's map marker.</summary>
         public string Uid { get; }
 
+        /// <summary>SHA-256 of the file contents (lower-case hex), or null if it could not be read.</summary>
+        public string ContentHash { get; }
+
         /// <summary>Full path to the image file on disk.</summary>
         public string FilePath { get; }
 
@@ -55,10 +58,15 @@ namespace ImageFolderSync.Models
             }
         }
 
-        public ImageEntry(string filePath)
+        public ImageEntry(string filePath, string contentHash = null)
         {
             FilePath = filePath;
-            Uid = $"imagefoldersync-{Guid.NewGuid():N}";
+            ContentHash = contentHash;
+            // A UID derived from the contents keeps the same marker for the same photo
+            // across restarts instead of creating a duplicate each time the folder is rescanned.
+            Uid = contentHash != null && contentHash.Length >= 32
+                ? $"imagefoldersync-{contentHash.Substring(0, 32)}"
+                : $"imagefoldersync-{Guid.NewGuid():N}";
             DetectedAt = DateTime.UtcNow;
         }
 

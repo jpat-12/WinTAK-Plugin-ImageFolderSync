@@ -203,11 +203,18 @@ namespace ImageFolderSync.Services
 
         private void ProcessNewFile(string filePath)
         {
+            lock (_lock)
+            {
+                if (_tracked.ContainsKey(filePath)) return;
+            }
+
+            var contentHash = SentImageStore.TryHashFile(filePath);
+
             ImageEntry entry;
             lock (_lock)
             {
                 if (_tracked.ContainsKey(filePath)) return;
-                entry = new ImageEntry(filePath);
+                entry = new ImageEntry(filePath, contentHash);
                 _tracked[filePath] = entry;
             }
 

@@ -112,6 +112,8 @@
     <Compile Include="Services\TiffExifParser.cs" />
     <Compile Include="Services\ExifGpsReader.cs" />
     <Compile Include="Services\FolderWatcherService.cs" />
+    <Compile Include="Services\IncomingImage.cs" />
+    <Compile Include="Services\SentImageStore.cs" />
     <Compile Include="ViewModels\ImageSyncDockPane.cs" />
     <Compile Include="Views\ImageSyncView.xaml.cs">
       <DependentUpon>ImageSyncView.xaml</DependentUpon>

@@ -48,6 +48,12 @@ namespace ImageFolderSync.ViewModels
                 Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
                 "WinTAK", "ImageFolderSync.settings");
 
+        // One SHA-256 per line for every photo already sent over the network.
+        private static readonly string SentRecordPath =
+            Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                "WinTAK", "ImageFolderSync.sent");
+
         // ── Send-mode display labels (index matches SendMode enum) ───────────────
         private static readonly string[] SendModeLabels =
         {
@@ -67,6 +73,7 @@ namespace ImageFolderSync.ViewModels
         private readonly IMissionCoTSender        _missionCotSender;
         private readonly IMissionsService         _missionsService;
         private readonly FolderWatcherService     _watcher = new FolderWatcherService();
+        private readonly SentImageStore           _sentImages = new SentImageStore(SentRecordPath);
 
         // ── Observable state ─────────────────────────────────────────────────────
 
@@ -494,11 +501,15 @@ namespace ImageFolderSync.ViewModels
 
                 // 3. Post to local map (always)
                 _cotSender.Process(cotEvent);
-
-                // 4. Network send based on selected mode
-                SendToNetwork(cotEvent);
-
                 entry.IsOnMap = true;
+
+                // 4. Network send based on selected mode, once per photo. The folder is
+                //    rescanned on every start, so without this record every photo would be
+                //    sent to everyone again after each restart.
+                if (_sentImages.Contains(entry.ContentHash))
+                    return;
+                if (SendToNetwork(cotEvent))
+                    _sentImages.Add(entry.ContentHash);
             }
             catch (Exception ex)
             {
@@ -506,7 +517,8 @@ namespace ImageFolderSync.ViewModels
             }
         }
 
-        private void SendToNetwork(CotEvent cotEvent)
+        /// <summary>Sends per the selected mode. Returns true only if the event was handed to the network.</summary>
+        private bool SendToNetwork(CotEvent cotEvent)
         {
             try
             {
@@ -514,33 +526,34 @@ namespace ImageFolderSync.ViewModels
                 {
                     case SendMode.Broadcast:
                         _communicationService.BroadcastCot(cotEvent.ToXml());
-                        break;
+                        return true;
 
                     case SendMode.SelectedContacts:
                         var uids = AvailableContacts
                             .Where(c => c.IsSelected)
                             .Select(c => c.Uid)
                             .ToList();
-                        if (uids.Count > 0)
-                            _communicationService.SendCot(uids, cotEvent.ToXml());
-                        break;
+                        if (uids.Count == 0) return false;
+                        _communicationService.SendCot(uids, cotEvent.ToXml());
+                        return true;
 
                     case SendMode.DataSyncMission:
-                        if (_selectedMission != null)
-                            _missionCotSender.SendCoTToServerMissionDest(
-                                null,                        // null = all connected streams
-                                _selectedMission.Name,
-                                cotEvent.ToXml().OuterXml);
-                        break;
+                        if (_selectedMission == null) return false;
+                        _missionCotSender.SendCoTToServerMissionDest(
+                            null,                        // null = all connected streams
+                            _selectedMission.Name,
+                            cotEvent.ToXml().OuterXml);
+                        return true;
 
                     case SendMode.None:
                     default:
-                        break;
+                        return false;
                 }
             }
             catch (Exception ex)
             {
                 StatusText = $"Send error: {ex.Message}";
+                return false;
             }
         }
 

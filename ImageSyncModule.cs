@@ -1,10 +1,14 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel.Composition;
 using System.IO;
+using System.Threading;
 using Prism.Mef.Modularity;
 using Prism.Modularity;
 using WinTak.Common.CoT;
+using WinTak.Common.Time;
 using WinTak.CursorOnTarget.Services;
+using ImageFolderSync.Services;
 
 namespace ImageFolderSync
 {
@@ -12,51 +16,149 @@ namespace ImageFolderSync
     /// MEF module entry point for the Image Folder Sync plugin.
     /// WinTAK calls <see cref="Initialize"/> once at startup.
     ///
-    /// Secondary responsibility: guard against a WinTAK bug where
-    /// <c>CoTImageInterceptor</c> throws <c>KeyNotFoundException</c> when it
-    /// receives a <c>b-i-x-i</c> CoT event from an external TAK server whose
-    /// sender unit is not present in the local units dictionary.
+    /// Secondary responsibility: incoming image CoT (<c>b-i-x-i</c>). WinTAK's
+    /// <c>CoTImageInterceptor</c> throws <c>KeyNotFoundException</c> when it receives
+    /// one from a sender that is not in its local units dictionary, so the event is
+    /// kept away from it. Instead of dropping the photo, this module saves the inline
+    /// image as an attachment and plots a marker for it on the local map.
     /// </summary>
     [ModuleExport(typeof(ImageSyncModule),
         InitializationMode = InitializationMode.WhenAvailable)]
     public class ImageSyncModule : IModule
     {
+        private const string ImageCotType  = "b-i-x-i";
+        private const string MarkerCotType = "a-u-G";
+
         private static readonly string LogPath =
             Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
                 "WinTAK", "Logs", "ImageFolderSync-debug.txt");
 
+        private static readonly string AttachmentsRoot =
+            Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                "WinTAK", "attachments");
+
+        private static readonly TimeSpan IncomingMarkerStaleness = TimeSpan.FromDays(1);
+
+        // The same event can arrive on both PreviewMessageReceived and MessageReceived;
+        // handle each uid once within this window.
+        private static readonly TimeSpan DuplicateWindow = TimeSpan.FromSeconds(10);
+
         private readonly ICotMessageReceiver _cotReceiver;
+        private readonly ICotMessageSender   _cotSender;
+        private readonly Dictionary<string, DateTime> _recentlyHandled =
+            new Dictionary<string, DateTime>(StringComparer.Ordinal);
+        private readonly object _lock = new object();
 
         [ImportingConstructor]
-        public ImageSyncModule(ICotMessageReceiver cotReceiver)
+        public ImageSyncModule(ICotMessageReceiver cotReceiver, ICotMessageSender cotSender)
         {
             _cotReceiver = cotReceiver;
-            DebugLog("Module constructed, receiver: " + (cotReceiver == null ? "NULL" : cotReceiver.GetType().FullName));
+            _cotSender   = cotSender;
         }
 
         public void Initialize()
         {
-            DebugLog("Initialize() called — subscribing to PreviewMessageReceived and MessageReceived");
-            _cotReceiver.PreviewMessageReceived += OnBixiGuard;
-            _cotReceiver.MessageReceived        += OnBixiGuard;
+            _cotReceiver.PreviewMessageReceived += OnImageCot;
+            _cotReceiver.MessageReceived        += OnImageCot;
         }
 
-        private static void OnBixiGuard(object sender, CoTMessageArgument args)
+        private void OnImageCot(object sender, CoTMessageArgument args)
         {
-            // Log every event type so we can confirm the pipeline is reached
-            if (args.Type == "b-i-x-i")
+            if (args == null || args.Type != ImageCotType) return;
+
+            // Keep the event away from CoTImageInterceptor (see class remarks). ServiceUri
+            // may be null even for network-delivered events depending on how DataSync
+            // injects them, so this does not filter by ServiceUri.
+            args.Handled = true;
+
+            var evt = args.CotEvent;
+            if (evt == null || string.IsNullOrEmpty(evt.Uid) || !FirstTimeSeen(evt.Uid)) return;
+
+            ThreadPool.QueueUserWorkItem(_ => ShowIncomingImage(evt));
+        }
+
+        private bool FirstTimeSeen(string uid)
+        {
+            var now = DateTime.UtcNow;
+            lock (_lock)
             {
-                // Block ALL b-i-x-i events — CoTImageInterceptor crashes on any it
-                // did not generate itself (KeyNotFoundException on sender unit lookup).
-                // ServiceUri may be null even for network-delivered events depending
-                // on how DataSync injects them, so don't filter by ServiceUri.
-                args.Handled = true;
-                DebugLog("Blocked b-i-x-i uid=" + args.Uid + " svc=" + args.ServiceUri);
+                if (_recentlyHandled.TryGetValue(uid, out var last) && now - last < DuplicateWindow)
+                    return false;
+                _recentlyHandled[uid] = now;
+
+                if (_recentlyHandled.Count > 256)
+                {
+                    var expired = new List<string>();
+                    foreach (var kv in _recentlyHandled)
+                        if (now - kv.Value >= DuplicateWindow) expired.Add(kv.Key);
+                    foreach (var key in expired) _recentlyHandled.Remove(key);
+                }
+                return true;
             }
         }
 
-        private static void DebugLog(string msg)
+        private void ShowIncomingImage(CotEvent evt)
+        {
+            try
+            {
+                var detail   = evt.Detail;
+                var callsign = detail?.GetFirstChildByName("contact")?.GetAttribute("callsign");
+                var from     = detail?.GetFirstChildByName("link")?.GetAttribute("parent_callsign");
+                var remarks  = detail?.GetFirstChildByName("remarks")?.InnerText;
+                var base64   = detail?.GetFirstChildByName("image")?.InnerText;
+
+                string savedPath = null;
+                if (!string.IsNullOrEmpty(base64))
+                {
+                    var bytes = IncomingImage.TryDecode(base64, out var extension);
+                    if (bytes != null)
+                        savedPath = IncomingImage.Save(AttachmentsRoot, evt.Uid, bytes, extension);
+                    else
+                        Log("Ignored image data that is not a JPEG/PNG under the size limit, uid=" + evt.Uid);
+                }
+
+                var markerDetail = new CotDetail();
+
+                var contact = new CotItem("contact");
+                contact.SetAttribute("callsign", string.IsNullOrEmpty(callsign) ? "Image" : callsign);
+                markerDetail.AddChild(contact);
+
+                var text = remarks ?? string.Empty;
+                if (!string.IsNullOrEmpty(from))
+                    text = (text.Length > 0 ? text + "\n" : string.Empty) + "Photo from " + from;
+                if (savedPath == null)
+                    text = (text.Length > 0 ? text + "\n" : string.Empty) + "(no photo attached)";
+                var remarksItem = new CotItem("remarks");
+                remarksItem.InnerText = text;
+                markerDetail.AddChild(remarksItem);
+
+                var now = DateTime.UtcNow;
+                var marker = new CotEvent(
+                    uid:    evt.Uid,
+                    type:   MarkerCotType,
+                    vers:   CotEvent.VERSION_2_0,
+                    point:  evt.Point,
+                    time:   new CoordinatedTime(now),
+                    start:  new CoordinatedTime(now),
+                    stale:  new CoordinatedTime(now + IncomingMarkerStaleness),
+                    how:    string.IsNullOrEmpty(evt.How) ? CotEvent.HOW_MACHINE_GENERATED : evt.How,
+                    detail: markerDetail,
+                    opex:   null,
+                    qos:    null,
+                    access: null);
+
+                // Local map only: this is someone else's photo, it is not re-sent.
+                _cotSender.Process(marker);
+            }
+            catch (Exception ex)
+            {
+                Log("Could not show incoming image uid=" + evt.Uid + ": " + ex.Message);
+            }
+        }
+
+        private static void Log(string msg)
         {
             try
             {
