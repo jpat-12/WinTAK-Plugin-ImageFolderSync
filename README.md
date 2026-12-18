@@ -13,7 +13,7 @@ A WinTAK plugin that watches a folder for GPS-tagged photos and automatically pl
 - **Time-window filter** — show only photos taken in the last 15 min / hour / 6 h / 24 h / 7 days (EXIF capture time, else the file's modified time). The filter applies to the thumbnails and the list and is saved with the other settings
 - **Map markers** — places a marker for each geotagged image; clicking a marker in the list pans the map to it
 - **Flexible auto-send** — choose how new markers are distributed:
-  - **None** — local map only
+  - **None** — local map only (the default, so photo positions stay on this machine until you choose)
   - **Broadcast** — sends to all connected TAK server outputs
   - **Specific contacts** — unicast to selected contacts only
   - **DataSync mission** — pushes into a mission feed on a connected TAK server

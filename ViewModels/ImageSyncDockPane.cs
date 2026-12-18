@@ -190,7 +190,9 @@ namespace ImageFolderSync.ViewModels
 
         public IReadOnlyList<string> SendModeOptions => SendModeLabels;
 
-        private int _sendModeIndex = 1;  // default: Broadcast
+        // Default is local only: photos carry GPS positions, so nothing leaves this machine
+        // until the user picks who should get them.
+        private int _sendModeIndex = 0;
         public int SelectedSendModeIndex
         {
             get => _sendModeIndex;
@@ -596,7 +598,7 @@ namespace ImageFolderSync.ViewModels
         private sealed class SyncSettings
         {
             public string       WatchedFolder        { get; set; }
-            public int          SendModeIndex        { get; set; } = 1;
+            public int          SendModeIndex        { get; set; } = 0;
             public List<string> SelectedContactUids  { get; set; } = new List<string>();
             public string       SelectedMissionName  { get; set; }
             public string       SelectedMissionUri   { get; set; }
