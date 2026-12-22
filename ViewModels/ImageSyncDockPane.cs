@@ -72,7 +72,8 @@ namespace ImageFolderSync.ViewModels
         private readonly IContactService          _contactService;
         private readonly IMissionCoTSender        _missionCotSender;
         private readonly IMissionsService         _missionsService;
-        private readonly FolderWatcherService     _watcher = new FolderWatcherService();
+        private readonly FolderWatcherService     _watcher =
+            new FolderWatcherService(entry => PhotoMetadataReader.TryRead(entry));
         private readonly SentImageStore           _sentImages = new SentImageStore(SentRecordPath);
 
         // ── Observable state ─────────────────────────────────────────────────────
@@ -82,6 +83,21 @@ namespace ImageFolderSync.ViewModels
         {
             get => _watchedFolder;
             private set { _watchedFolder = value; RaisePropertyChanged(nameof(WatchedFolder)); }
+        }
+
+        private bool _includeSubfolders;
+        /// <summary>Also watch folders inside the chosen one, e.g. a camera card's DCIM\100XXXXX.</summary>
+        public bool IncludeSubfolders
+        {
+            get => _includeSubfolders;
+            set
+            {
+                if (_includeSubfolders == value) return;
+                _includeSubfolders = value;
+                RaisePropertyChanged(nameof(IncludeSubfolders));
+                if (IsWatching) StartWatching(_watchedFolder);
+                else SaveSettings();
+            }
         }
 
         private bool _isWatching;
@@ -224,6 +240,10 @@ namespace ImageFolderSync.ViewModels
         public ObservableCollection<SelectableContact> AvailableContacts { get; } =
             new ObservableCollection<SelectableContact>();
 
+        // The picked contacts, including any not in the list right now (offline, or the list
+        // has not been loaded since WinTAK started).
+        private readonly HashSet<string> _selectedContactUids = new HashSet<string>(StringComparer.Ordinal);
+
         public ObservableCollection<SelectableMission> AvailableMissions { get; } =
             new ObservableCollection<SelectableMission>();
 
@@ -280,13 +300,12 @@ namespace ImageFolderSync.ViewModels
             var settings = LoadSettings();
             _sendModeIndex = settings.SendModeIndex;
             _timeWindowIndex = settings.TimeWindowIndex;
+            _includeSubfolders = settings.IncludeSubfolders;
             RunOnUI(InitTimeWindowFilter);
 
-            if (!string.IsNullOrEmpty(settings.WatchedFolder) &&
-                Directory.Exists(settings.WatchedFolder))
-                StartWatching(settings.WatchedFolder);
-
-            // Restore mission selection after loading (contacts populated on demand)
+            // Restore who receives photos before watching starts: the first scan sends right
+            // away, and StartWatching saves the settings, which would drop anything not restored.
+            _selectedContactUids.UnionWith(settings.SelectedContactUids);
             if (!string.IsNullOrEmpty(settings.SelectedMissionName))
             {
                 AvailableMissions.Add(new SelectableMission(
@@ -294,6 +313,10 @@ namespace ImageFolderSync.ViewModels
                     Uri.TryCreate(settings.SelectedMissionUri, UriKind.Absolute, out var u) ? u : null));
                 _selectedMission = AvailableMissions[0];
             }
+
+            if (!string.IsNullOrEmpty(settings.WatchedFolder) &&
+                Directory.Exists(settings.WatchedFolder))
+                StartWatching(settings.WatchedFolder);
         }
 
         // ── Command handlers ─────────────────────────────────────────────────────
@@ -338,19 +361,20 @@ namespace ImageFolderSync.ViewModels
 
         private void OnRefreshContacts()
         {
-            var savedUids  = new HashSet<string>(LoadSettings().SelectedContactUids);
             var contacts   = _contactService?.AllContacts?.ToList()
                              ?? new List<WinTak.Net.Contacts.Contact>();
 
             RunOnUI(() =>
             {
+                foreach (var old in AvailableContacts)
+                    old.PropertyChanged -= OnContactSelectionChanged;
                 AvailableContacts.Clear();
                 foreach (var c in contacts)
                 {
                     var label = !string.IsNullOrEmpty(c.Name) ? c.Name : c.Uid;
                     var sc    = new SelectableContact(c.Uid, label)
                     {
-                        IsSelected = savedUids.Contains(c.Uid)
+                        IsSelected = IsContactSelected(c.Uid)
                     };
                     sc.PropertyChanged += OnContactSelectionChanged;
                     AvailableContacts.Add(sc);
@@ -363,8 +387,26 @@ namespace ImageFolderSync.ViewModels
 
         private void OnContactSelectionChanged(object sender, PropertyChangedEventArgs e)
         {
-            if (e.PropertyName == nameof(SelectableContact.IsSelected))
-                SaveSettings();
+            if (e.PropertyName != nameof(SelectableContact.IsSelected) ||
+                !(sender is SelectableContact contact)) return;
+
+            lock (_selectedContactUids)
+            {
+                if (contact.IsSelected) _selectedContactUids.Add(contact.Uid);
+                else                    _selectedContactUids.Remove(contact.Uid);
+            }
+            SaveSettings();
+        }
+
+        // The photo worker thread reads the selection while the user edits it.
+        private List<string> GetSelectedContactUids()
+        {
+            lock (_selectedContactUids) return _selectedContactUids.ToList();
+        }
+
+        private bool IsContactSelected(string uid)
+        {
+            lock (_selectedContactUids) return _selectedContactUids.Contains(uid);
         }
 
         private void OnRefreshMissions()
@@ -531,10 +573,7 @@ namespace ImageFolderSync.ViewModels
                         return true;
 
                     case SendMode.SelectedContacts:
-                        var uids = AvailableContacts
-                            .Where(c => c.IsSelected)
-                            .Select(c => c.Uid)
-                            .ToList();
+                        var uids = GetSelectedContactUids();
                         if (uids.Count == 0) return false;
                         _communicationService.SendCot(uids, cotEvent.ToXml());
                         return true;
@@ -580,11 +619,12 @@ namespace ImageFolderSync.ViewModels
         {
             try
             {
-                _watcher.Start(folderPath);
+                // Clear first: photos start arriving as soon as the watcher does.
+                RunOnUI(() => Images.Clear());
+                _watcher.Start(folderPath, _includeSubfolders);
                 WatchedFolder = folderPath;
                 IsWatching    = true;
                 StatusText    = $"Watching: {folderPath}";
-                RunOnUI(() => Images.Clear());
                 SaveSettings();
             }
             catch (Exception ex)
@@ -603,6 +643,7 @@ namespace ImageFolderSync.ViewModels
             public string       SelectedMissionName  { get; set; }
             public string       SelectedMissionUri   { get; set; }
             public int          TimeWindowIndex      { get; set; }
+            public bool         IncludeSubfolders    { get; set; }
         }
 
         private void SaveSettings()
@@ -623,12 +664,13 @@ namespace ImageFolderSync.ViewModels
                 AddEl("WatchedFolder", _watchedFolder);
                 AddEl("SendModeIndex", _sendModeIndex.ToString());
                 AddEl("TimeWindowIndex", _timeWindowIndex.ToString());
+                AddEl("IncludeSubfolders", _includeSubfolders.ToString());
 
                 var uidsEl = doc.CreateElement("SelectedContactUids");
-                foreach (var c in AvailableContacts.Where(c => c.IsSelected))
+                foreach (var uid in GetSelectedContactUids())
                 {
                     var el = doc.CreateElement("Uid");
-                    el.InnerText = c.Uid;
+                    el.InnerText = uid;
                     uidsEl.AppendChild(el);
                 }
                 root.AppendChild(uidsEl);
@@ -661,6 +703,8 @@ namespace ImageFolderSync.ViewModels
                 if (int.TryParse(root["TimeWindowIndex"]?.InnerText, out int window) &&
                     window >= 0 && window < TimeWindow.Options.Count)
                     s.TimeWindowIndex = window;
+                if (bool.TryParse(root["IncludeSubfolders"]?.InnerText, out bool subfolders))
+                    s.IncludeSubfolders = subfolders;
 
                 var uidsEl = root["SelectedContactUids"];
                 if (uidsEl != null)

@@ -191,6 +191,18 @@
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <CheckBox Grid.Row="1"
+                          Grid.ColumnSpan="2"
+                          Content="Include subfolders"
+                          IsChecked="{Binding IncludeSubfolders, Mode=TwoWay}"
+                          Foreground="#FFDCDCDC"
+                          Margin="2,6,0,0"
+                          ToolTip="Turn on for a camera card: pick its DCIM folder and photos in every folder inside it are found"/>
 
                 <Border Grid.Column="0"
                         Background="#FF2D2D2D"

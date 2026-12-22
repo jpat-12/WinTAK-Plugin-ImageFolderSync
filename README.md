@@ -7,6 +7,8 @@ A WinTAK plugin that watches a folder for GPS-tagged photos and automatically pl
 ## Features
 
 - **Automatic folder watching** — monitors a selected folder for new images in real time
+- **Camera cards** — turn on *Include subfolders* to watch a whole `DCIM` folder, including folders the camera adds later. A removed card or lost network drive is picked up again when it returns
+- **Waits for the whole photo** — a photo is read only after it has stopped growing and no program is still writing it
 - **GPS EXIF extraction** — reads latitude, longitude, and altitude directly from image metadata
 - **HEIC/HEIF photos** — `.heic`/`.heif`/`.hif` files from newer iPhones and Android phones are watched too. Their GPS and capture time are read by a built-in parser (no codec or extra package needed). When Windows has the free *HEIF Image Extensions* (and *HEVC Video Extensions*) from the Microsoft Store, the marker's attachment is saved as a JPEG so it opens in WinTAK and on ATAK/iTAK; without them the original `.heic` is attached and the thumbnail shows the file name
 - **Thumbnail strip** — a scrollable row of thumbnails above the list; click one to select it and pan to its marker
@@ -17,7 +19,7 @@ A WinTAK plugin that watches a folder for GPS-tagged photos and automatically pl
   - **Broadcast** — sends to all connected TAK server outputs
   - **Specific contacts** — unicast to selected contacts only
   - **DataSync mission** — pushes into a mission feed on a connected TAK server
-- **Attachment support** — images are linked to their map marker and accessible via the marker detail popup
+- **Attachment support** — images are linked to their map marker and accessible via the marker detail popup on this WinTAK. Only the marker is sent to other users, not the picture
 - **Persistent settings** — watched folder, send mode, selected contacts, and selected mission are saved across restarts
 - **Send once** — each photo is sent over the network only once, even across WinTAK restarts. Sent photos are recorded by SHA-256 of the file in `%APPDATA%\WinTAK\ImageFolderSync.sent`; delete that file to allow everything to be sent again
 - **Incoming photos** — image CoT (`b-i-x-i`) from other TAK users is shown as a marker on the local map with the photo (JPEG/PNG up to 20 MB) saved as its attachment. It is not passed to WinTAK's own image handler, which crashes on photos from senders it does not know
@@ -26,7 +28,7 @@ A WinTAK plugin that watches a folder for GPS-tagged photos and automatically pl
 
 ## Requirements
 
-- WinTAK 5.6.0.151 or later
+- WinTAK, in the exact version named in the `.wpk` file (for example `5.6.0.151`). A build for one WinTAK version does not load in another
 - Images must contain GPS EXIF data (lat/lon). Most smartphones and drones embed this automatically.
 
 ---
@@ -43,7 +45,7 @@ A WinTAK plugin that watches a folder for GPS-tagged photos and automatically pl
 ## Usage
 
 1. Click the **Image Folder Sync** button in the **Home → VISTA Tools** ribbon group to open the pane
-2. Click **Browse...** and select the folder to watch
+2. Click **Browse...** and select the folder to watch. For a camera card, pick `DCIM` and tick **Include subfolders**
 3. Under **Auto-Send**, choose how markers should be distributed:
    - Select **Specific contacts** and click **Refresh** to load contacts from WinTAK, then check the ones that should receive markers
    - Select **DataSync mission**, click **Refresh** to load missions from connected TAK servers, then pick one from the dropdown
@@ -68,11 +70,11 @@ A WinTAK plugin that watches a folder for GPS-tagged photos and automatically pl
 
 - Visual Studio 2022
 - .NET Framework 4.8
-- WinTAK 5.6.0.151 installed at `D:\Apps\`
+- WinTAK installed. The build looks in `C:\Program Files\WinTAK`; pass `-p:WinTakDir="<path>"` (or set a `WinTakDir` environment variable) if it is somewhere else
 
 ### SDK DLLs
 
-The `libs\` folder is git-ignored. Copy the following files from your WinTAK installation (`D:\Apps\`) into `libs\`:
+The build references the WinTAK DLLs in `WinTakDir`. For the default version (5.6.0.151) you can copy these into `libs\` (git-ignored) instead:
 
 ```
 TAK.Engine.dll
@@ -88,19 +90,27 @@ Prism.Wpf.dll
 ### Build
 
 1. Install Python 3 and make sure `python` is on `PATH` (the Release build calls it to package the `.wpk`).
-2. Copy the SDK DLLs into `libs\` (see above).
+2. Make sure the WinTAK DLLs can be found (see above).
 3. Open `ImageFolderSync.sln` in Visual Studio 2022 and build (solution platform **Any CPU**; the project itself sets `PlatformTarget` to x64). Or from a Developer Command Prompt:
 
    ```
    msbuild ImageFolderSync.sln /p:Configuration=Release "/p:Platform=Any CPU"
    ```
 
+#### Building for another WinTAK version
+
+WinTAK only loads a plugin built for its own version. Build once per version, against that version's DLLs. The full version number is shown in Windows under Settings → Apps, or in the properties of `WinTAK.exe`:
+
+```
+msbuild ImageFolderSync.sln /p:Configuration=Release "/p:Platform=Any CPU" -p:WinTakSdkVersion=<version> -p:WinTakDir="<path to that WinTAK>"
+```
+
+This sets the plugin's `TakSdkVersion`, the package manifest and the file name, and writes to `bin\Release-<version>\`.
+
 | Configuration | Output |
 |---|---|
-| `Debug` | Compiles and copies DLL to `D:\Apps\Plugins\` for live testing |
+| `Debug` | Compiles and copies DLL to `<WinTakDir>\Plugins\` for live testing (`-p:WinTakPluginDir=` to change, `-p:DeployPlugin=false` to skip) |
 | `Release` | Compiles and produces `bin\Release\ImageFolderSync-<version>-5.6.0.151.wpk` |
-
-The Debug copy path is set in the `DeployPlugin` target of `ImageFolderSync.csproj`; change `PluginDir` there if WinTAK is installed somewhere else.
 
 #### Packaging with build-wpk.py
 
@@ -132,15 +142,19 @@ dotnet test ImageFolderSync.Tests
 
 The test project is not part of `ImageFolderSync.sln`, so the plugin build does not need the .NET 8 SDK.
 
+### Field test
+
+[docs/FIELD-TEST.md](docs/FIELD-TEST.md) has the desk rehearsal and the sortie test sheet. `tools/make-test-photos.py` writes made-up geotagged photos the way a camera would.
+
 ### Releasing a new version
 
 1. Bump `<WpkVersion>` in `ImageFolderSync.csproj`
 2. Build in Release configuration
-3. Create a GitHub release, tag it (e.g. `v1.2`), and attach the `.wpk` from `bin\Release\`
+3. Create a GitHub release, tag it (e.g. `v1.2`), and attach one `.wpk` per WinTAK version
 
 ### Portable logic tests
 
-`ImageFolderSync.Core.Tests/` covers the logic that needs neither WPF nor WinTAK: the HEIF container reader, the TIFF/EXIF GPS and capture-time parser, and the time-window filter. Every test file is generated in memory with made-up coordinates. It targets plain `net8.0`, so it runs on any OS:
+`ImageFolderSync.Core.Tests/` covers the logic that needs neither WPF nor WinTAK: the HEIF container reader, the TIFF/EXIF GPS and capture-time parser, the time-window filter and the folder watcher (on a temporary folder). Every test file is generated in memory with made-up coordinates. It targets plain `net8.0`, so it runs on any OS:
 
 ```
 dotnet test ImageFolderSync.Core.Tests
