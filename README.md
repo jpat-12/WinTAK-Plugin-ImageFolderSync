@@ -1,10 +1,18 @@
 # ImageFolderSync
 
-A WinTAK plugin that watches a folder for GPS-tagged photos and automatically plots them as map markers, with support for broadcasting or targeting specific contacts and DataSync missions.
+Put photos in a folder and they appear on your WinTAK map, at the place where each one was taken. You can keep them to yourself or share them with your team.
+
+**New to TAK?** WinTAK is the Windows version of TAK (Team Awareness Kit), a family of map apps that show a team where everyone is. A **plugin** is an add-on for it. Most phones and drones save the GPS position inside each photo, and that is what this plugin reads.
+
+> **WinTAK is end of life.** This plugin is for people who already use WinTAK. For a new desktop set-up, consider TAKX. There is no TAKX version of this plugin yet.
+
+> **Before you choose a folder, check the Auto-Send setting.** With **Broadcast** selected, a marker for every photo in the folder goes to everyone on your TAK servers, with its exact position. Choose **None** to keep them on your computer. In the newest source code **None** is the default, but the released version 1.1 may start with a different setting.
 
 ---
 
 ## Features
+
+Some of these are newer than the released version 1.1 and are only in the source code for now: HEIC photos, the thumbnail strip, the time-window filter, send once, incoming photos, camera cards, and waiting for the whole photo.
 
 - **Automatic folder watching** — monitors a selected folder for new images in real time
 - **Camera cards** — turn on *Include subfolders* to watch a whole `DCIM` folder, including folders the camera adds later. A removed card or lost network drive is picked up again when it returns
@@ -35,10 +43,13 @@ A WinTAK plugin that watches a folder for GPS-tagged photos and automatically pl
 
 ## Installation
 
-1. Download `ImageFolderSync-<version>-5.6.0.151.wpk` from the [Releases](../../releases) page
+1. Download the `.wpk` for your WinTAK version, for example `ImageFolderSync-1.1-5.6.0.151.wpk`, from the [Releases](../../releases) page
 2. In WinTAK, go to **Tools → Plugins Manager**
 3. Click **Import** and select the `.wpk` file
 4. Restart WinTAK when prompted
+5. Look for the **Image Folder Sync** button under **Home → VISTA Tools**
+
+To remove it, uninstall it in the same Plugins Manager.
 
 ---
 
@@ -49,6 +60,7 @@ A WinTAK plugin that watches a folder for GPS-tagged photos and automatically pl
 3. Under **Auto-Send**, choose how markers should be distributed:
    - Select **Specific contacts** and click **Refresh** to load contacts from WinTAK, then check the ones that should receive markers
    - Select **DataSync mission**, click **Refresh** to load missions from connected TAK servers, then pick one from the dropdown
+   - Select **None** to keep the photos on your own map
 4. Drop GPS-tagged images into the watched folder — markers appear on the map automatically
 5. Use **Retry Missing GPS** to re-attempt EXIF reading on any images that had no coordinates when first detected
 6. Click a row in the list, or a thumbnail, to pan the map to that marker
@@ -61,6 +73,12 @@ A WinTAK plugin that watches a folder for GPS-tagged photos and automatically pl
 | Green | On map |
 | Orange | Pending (GPS found, not yet posted) |
 | Red | No GPS data found |
+
+### If a photo doesn't appear
+
+- **Red in the list:** the photo has no position. Photos sent through chat apps or social media usually lose it, so copy the original file from the phone or drone. Location must also have been on for the camera when the photo was taken.
+- **Not in the list:** check that the file is in the watched folder itself (or turn on **Include subfolders**), and that the **Taken** filter isn't hiding it.
+- **The plugin isn't in WinTAK:** the `.wpk` only loads in the WinTAK version in its file name. Check your version under WinTAK's About window.
 
 ---
 
@@ -97,6 +115,11 @@ Prism.Wpf.dll
    msbuild ImageFolderSync.sln /p:Configuration=Release "/p:Platform=Any CPU"
    ```
 
+| Configuration | Output |
+|---|---|
+| `Debug` | Compiles and copies DLL to `<WinTakDir>\Plugins\` for live testing (`-p:WinTakPluginDir=` to change, `-p:DeployPlugin=false` to skip) |
+| `Release` | Compiles and produces `bin\Release\ImageFolderSync-<version>-5.6.0.151.wpk` |
+
 #### Building for another WinTAK version
 
 WinTAK only loads a plugin built for its own version. Build once per version, against that version's DLLs. The full version number is shown in Windows under Settings → Apps, or in the properties of `WinTAK.exe`:
@@ -106,11 +129,6 @@ msbuild ImageFolderSync.sln /p:Configuration=Release "/p:Platform=Any CPU" -p:Wi
 ```
 
 This sets the plugin's `TakSdkVersion`, the package manifest and the file name, and writes to `bin\Release-<version>\`.
-
-| Configuration | Output |
-|---|---|
-| `Debug` | Compiles and copies DLL to `<WinTakDir>\Plugins\` for live testing (`-p:WinTakPluginDir=` to change, `-p:DeployPlugin=false` to skip) |
-| `Release` | Compiles and produces `bin\Release\ImageFolderSync-<version>-5.6.0.151.wpk` |
 
 #### Packaging with build-wpk.py
 
