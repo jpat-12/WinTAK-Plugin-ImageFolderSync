@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Tests for Services/ExifGpsReader.cs. ExifGpsReader uses WPF's BitmapDecoder (WIC), so
+  <!-- Tests for Services/ExifGpsReader.cs and SmallPhotoEncoder.cs. Both use WPF's codecs (WIC), so
        the tests target net8.0-windows and run on Windows only:  dotnet test ImageFolderSync.Tests
        They need no WinTAK DLLs. Not part of ImageFolderSync.sln, so the plugin build is unchanged.
        Test images are generated in memory (SyntheticJpeg.cs); no photos are committed. -->
@@ -15,7 +15,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="..\Services\ExifGpsReader.cs;..\Models\ImageEntry.cs" Link="Linked\%(Filename)%(Extension)" />
+    <Compile Include="..\Services\ExifGpsReader.cs;..\Models\ImageEntry.cs;..\Services\SmallPhoto.cs;..\Services\SmallPhotoEncoder.cs;..\Services\JpegExifReader.cs;..\Services\HeifExifReader.cs;..\Services\TiffExifParser.cs" Link="Linked\%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

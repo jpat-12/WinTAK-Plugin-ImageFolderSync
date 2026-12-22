@@ -21,6 +21,9 @@ namespace ImageFolderSync
     /// one from a sender that is not in its local units dictionary, so the event is
     /// kept away from it. Instead of dropping the photo, this module saves the inline
     /// image as an attachment and plots a marker for it on the local map.
+    ///
+    /// Markers sent by this plugin on another WinTAK carry a small photo the same way, in an
+    /// ordinary marker. WinTAK draws the marker; this module only saves the photo beside it.
     /// </summary>
     [ModuleExport(typeof(ImageSyncModule),
         InitializationMode = InitializationMode.WhenAvailable)]
@@ -62,6 +65,33 @@ namespace ImageFolderSync
         {
             _cotReceiver.PreviewMessageReceived += OnImageCot;
             _cotReceiver.MessageReceived        += OnImageCot;
+            _cotReceiver.MessageReceived        += OnMarkerCot;
+        }
+
+        // Leaves the event for WinTAK to handle: only the photo inside it is saved here.
+        private void OnMarkerCot(object sender, CoTMessageArgument args)
+        {
+            if (args == null || args.Type != MarkerCotType) return;
+
+            var evt = args.CotEvent;
+            var base64 = evt?.Detail?.GetFirstChildByName(SmallPhoto.DetailName)?.InnerText;
+            if (string.IsNullOrEmpty(base64) || string.IsNullOrEmpty(evt.Uid)) return;
+
+            var uid = evt.Uid;
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                try
+                {
+                    // A mission can send our own photo back, or the same one again after a reconnect.
+                    if (IncomingImage.HasAttachment(AttachmentsRoot, uid)) return;
+                    var bytes = IncomingImage.TryDecode(base64, out var extension);
+                    if (bytes != null) IncomingImage.Save(AttachmentsRoot, uid, bytes, extension);
+                }
+                catch (Exception ex)
+                {
+                    Log("Could not save the photo of marker uid=" + uid + ": " + ex.Message);
+                }
+            });
         }
 
         private void OnImageCot(object sender, CoTMessageArgument args)

@@ -274,6 +274,12 @@
                               ToolTip="How to distribute new image markers"/>
                 </Grid>
 
+                <CheckBox Content="Also send a small copy of each photo"
+                          IsChecked="{Binding SendSmallPhotos, Mode=TwoWay}"
+                          Foreground="#FFDCDCDC"
+                          Margin="2,2,0,6"
+                          ToolTip="Up to 30 KB per photo, without the camera details stored in the file. Off: others get only the marker"/>
+
                 <!-- ── Specific contacts ─────────────────────────────────────── -->
                 <StackPanel Visibility="{Binding ContactsListVisibility}">
 

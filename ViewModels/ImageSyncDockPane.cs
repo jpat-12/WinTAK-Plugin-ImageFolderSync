@@ -100,6 +100,21 @@ namespace ImageFolderSync.ViewModels
             }
         }
 
+        // On unless the user turns it off. Nothing is sent at all while Auto-Send is None.
+        private bool _sendSmallPhotos = true;
+        /// <summary>After each marker, also send a small copy of the photo to the same people.</summary>
+        public bool SendSmallPhotos
+        {
+            get => _sendSmallPhotos;
+            set
+            {
+                if (_sendSmallPhotos == value) return;
+                _sendSmallPhotos = value;
+                RaisePropertyChanged(nameof(SendSmallPhotos));
+                SaveSettings();
+            }
+        }
+
         private bool _isWatching;
         public bool IsWatching
         {
@@ -301,6 +316,7 @@ namespace ImageFolderSync.ViewModels
             _sendModeIndex = settings.SendModeIndex;
             _timeWindowIndex = settings.TimeWindowIndex;
             _includeSubfolders = settings.IncludeSubfolders;
+            _sendSmallPhotos = settings.SendSmallPhotos;
             RunOnUI(InitTimeWindowFilter);
 
             // Restore who receives photos before watching starts: the first scan sends right
@@ -518,30 +534,7 @@ namespace ImageFolderSync.ViewModels
                 var attachPath = AttachmentWriter.WriteAttachment(entry.FilePath, attachDir);
 
                 // 2. Build CoT event
-                var now   = DateTime.UtcNow;
-                var stale = now + MarkerStaleness;
-
-                var geoPoint = new GeoPoint(
-                    entry.Latitude.Value,
-                    entry.Longitude.Value,
-                    entry.AltitudeHae,
-                    AltitudeReference.HAE);
-                var cotPoint = new CotPoint(geoPoint);
-                var detail   = BuildDetail(entry, attachPath);
-
-                var cotEvent = new CotEvent(
-                    uid:    entry.Uid,
-                    type:   CotType,
-                    vers:   CotEvent.VERSION_2_0,
-                    point:  cotPoint,
-                    time:   new CoordinatedTime(now),
-                    start:  new CoordinatedTime(now),
-                    stale:  new CoordinatedTime(stale),
-                    how:    CotEvent.HOW_MACHINE_GENERATED,
-                    detail: detail,
-                    opex:   null,
-                    qos:    null,
-                    access: null);
+                var cotEvent = BuildEvent(entry, smallPhoto: null);
 
                 // 3. Post to local map (always)
                 _cotSender.Process(cotEvent);
@@ -552,8 +545,17 @@ namespace ImageFolderSync.ViewModels
                 //    sent to everyone again after each restart.
                 if (_sentImages.Contains(entry.ContentHash))
                     return;
-                if (SendToNetwork(cotEvent))
-                    _sentImages.Add(entry.ContentHash);
+                if (!SendToNetwork(cotEvent))
+                    return;
+                _sentImages.Add(entry.ContentHash);
+
+                // 5. The photo follows as a second message for the same marker, so a photo that is
+                //    lost, refused or can't be made never costs anyone the marker itself.
+                if (!_sendSmallPhotos) return;
+                var photo = SmallPhotoEncoder.TryCreate(
+                    attachPath, fromHeif: HeifExifReader.IsHeifExtension(entry.FilePath));
+                if (photo != null)
+                    SendToNetwork(BuildEvent(entry, photo));
             }
             catch (Exception ex)
             {
@@ -598,7 +600,31 @@ namespace ImageFolderSync.ViewModels
             }
         }
 
-        private static CotDetail BuildDetail(ImageEntry entry, string attachPath)
+        private static CotEvent BuildEvent(ImageEntry entry, byte[] smallPhoto)
+        {
+            var now = DateTime.UtcNow;
+            var geoPoint = new GeoPoint(
+                entry.Latitude.Value,
+                entry.Longitude.Value,
+                entry.AltitudeHae,
+                AltitudeReference.HAE);
+
+            return new CotEvent(
+                uid:    entry.Uid,
+                type:   CotType,
+                vers:   CotEvent.VERSION_2_0,
+                point:  new CotPoint(geoPoint),
+                time:   new CoordinatedTime(now),
+                start:  new CoordinatedTime(now),
+                stale:  new CoordinatedTime(now + MarkerStaleness),
+                how:    CotEvent.HOW_MACHINE_GENERATED,
+                detail: BuildDetail(entry, smallPhoto),
+                opex:   null,
+                qos:    null,
+                access: null);
+        }
+
+        private static CotDetail BuildDetail(ImageEntry entry, byte[] smallPhoto)
         {
             var detail = new CotDetail();
 
@@ -609,6 +635,14 @@ namespace ImageFolderSync.ViewModels
             var remarks = new CotItem("remarks");
             remarks.InnerText = entry.FileName;
             detail.AddChild(remarks);
+
+            if (smallPhoto != null)
+            {
+                var image = new CotItem(SmallPhoto.DetailName);
+                image.SetAttribute("mime", SmallPhoto.MimeType);
+                image.InnerText = Convert.ToBase64String(smallPhoto);
+                detail.AddChild(image);
+            }
 
             return detail;
         }
@@ -644,6 +678,7 @@ namespace ImageFolderSync.ViewModels
             public string       SelectedMissionUri   { get; set; }
             public int          TimeWindowIndex      { get; set; }
             public bool         IncludeSubfolders    { get; set; }
+            public bool         SendSmallPhotos      { get; set; } = true;
         }
 
         private void SaveSettings()
@@ -665,6 +700,7 @@ namespace ImageFolderSync.ViewModels
                 AddEl("SendModeIndex", _sendModeIndex.ToString());
                 AddEl("TimeWindowIndex", _timeWindowIndex.ToString());
                 AddEl("IncludeSubfolders", _includeSubfolders.ToString());
+                AddEl("SendSmallPhotos", _sendSmallPhotos.ToString());
 
                 var uidsEl = doc.CreateElement("SelectedContactUids");
                 foreach (var uid in GetSelectedContactUids())
@@ -705,6 +741,8 @@ namespace ImageFolderSync.ViewModels
                     s.TimeWindowIndex = window;
                 if (bool.TryParse(root["IncludeSubfolders"]?.InnerText, out bool subfolders))
                     s.IncludeSubfolders = subfolders;
+                if (bool.TryParse(root["SendSmallPhotos"]?.InnerText, out bool smallPhotos))
+                    s.SendSmallPhotos = smallPhotos;
 
                 var uidsEl = root["SelectedContactUids"];
                 if (uidsEl != null)

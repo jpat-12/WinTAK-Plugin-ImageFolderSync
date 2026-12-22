@@ -6,13 +6,13 @@ Put photos in a folder and they appear on your WinTAK map, at the place where ea
 
 > **WinTAK is end of life.** This plugin is for people who already use WinTAK. For a new desktop set-up, consider TAKX. There is no TAKX version of this plugin yet.
 
-> **Before you choose a folder, check the Auto-Send setting.** With **Broadcast** selected, a marker for every photo in the folder goes to everyone on your TAK servers, with its exact position. Choose **None** to keep them on your computer. In the newest source code **None** is the default, but the released version 1.1 may start with a different setting.
+> **Before you choose a folder, check the Auto-Send setting.** With **Broadcast** selected, a marker and a small copy of every photo in the folder goes to everyone on your TAK servers, with its exact position. Choose **None** to keep them on your computer. In the newest source code **None** is the default, but the released version 1.1 may start with a different setting.
 
 ---
 
 ## Features
 
-Some of these are newer than the released version 1.1 and are only in the source code for now: HEIC photos, the thumbnail strip, the time-window filter, send once, incoming photos, camera cards, and waiting for the whole photo.
+Some of these are newer than the released version 1.1 and are only in the source code for now: HEIC photos, the thumbnail strip, the time-window filter, send once, incoming photos, camera cards, waiting for the whole photo, and sending a small copy.
 
 - **Automatic folder watching** — monitors a selected folder for new images in real time
 - **Camera cards** — turn on *Include subfolders* to watch a whole `DCIM` folder, including folders the camera adds later. A removed card or lost network drive is picked up again when it returns
@@ -27,7 +27,8 @@ Some of these are newer than the released version 1.1 and are only in the source
   - **Broadcast** — sends to all connected TAK server outputs
   - **Specific contacts** — unicast to selected contacts only
   - **DataSync mission** — pushes into a mission feed on a connected TAK server
-- **Attachment support** — images are linked to their map marker and accessible via the marker detail popup on this WinTAK. Only the marker is sent to other users, not the picture
+- **Attachment support** — images are linked to their map marker and accessible via the marker detail popup on this WinTAK. The full-size photo never leaves this computer
+- **Small copy for other users**: after each marker, a small copy of the photo (up to 640 pixels and 30 KB) goes to the same people. It carries no camera details, owner name, serial number or embedded position; the marker itself gives the position. Turn it off with *Also send a small copy of each photo*. See [who can see it](#who-sees-the-small-copy)
 - **Persistent settings** — watched folder, send mode, selected contacts, and selected mission are saved across restarts
 - **Send once** — each photo is sent over the network only once, even across WinTAK restarts. Sent photos are recorded by SHA-256 of the file in `%APPDATA%\WinTAK\ImageFolderSync.sent`; delete that file to allow everything to be sent again
 - **Incoming photos** — image CoT (`b-i-x-i`) from other TAK users is shown as a marker on the local map with the photo (JPEG/PNG up to 20 MB) saved as its attachment. It is not passed to WinTAK's own image handler, which crashes on photos from senders it does not know
@@ -61,6 +62,7 @@ To remove it, uninstall it in the same Plugins Manager.
    - Select **Specific contacts** and click **Refresh** to load contacts from WinTAK, then check the ones that should receive markers
    - Select **DataSync mission**, click **Refresh** to load missions from connected TAK servers, then pick one from the dropdown
    - Select **None** to keep the photos on your own map
+   - *Also send a small copy of each photo* is on to begin with. Untick it if the link is very slow or the pictures should stay with you
 4. Drop GPS-tagged images into the watched folder — markers appear on the map automatically
 5. Use **Retry Missing GPS** to re-attempt EXIF reading on any images that had no coordinates when first detected
 6. Click a row in the list, or a thumbnail, to pan the map to that marker
@@ -73,6 +75,28 @@ To remove it, uninstall it in the same Plugins Manager.
 | Green | On map |
 | Orange | Pending (GPS found, not yet posted) |
 | Red | No GPS data found |
+
+### Who sees the small copy
+
+| Receiver | Marker | Small photo |
+|---|---|---|
+| ATAK | Yes | Yes, as the marker's attachment. ATAK's public source handles it |
+| WinTAK with this plugin, 1.1.2 or newer | Yes | Yes, as the marker's attachment |
+| WinTAK without this plugin, TAKX, iTAK | Yes | Not known yet. Try it before you rely on it |
+| CloudTAK | Yes | No. It reads the photo but doesn't display it; it only shows files stored on the TAK server |
+
+None of this has been tried between real devices yet. [docs/FIELD-TEST.md](docs/FIELD-TEST.md) has the steps.
+
+<details><summary>Why it works this way</summary>
+
+The photo is a base64 `<image mime="image/jpeg">` detail inside the marker's own CoT event. The other ways were to upload each photo to the TAK server, or to send a data package per photo. The first needs a server, and no upload call turned up in WinTAK 5.8's public plugin interfaces. The second only goes to named contacts and gives each of them a separate file to receive for every photo.
+
+- The marker is sent first and the photo follows as a second message for the same marker. If the photo is lost, the marker still arrives.
+- TAK messages are limited to 64 KB, so the photo is shrunk until it is at most 30 KB (40 KB as sent). If that isn't possible, only the marker goes.
+- On a local network without a server, a message this size is split into many pieces, and losing one loses the photo.
+- In a DataSync mission, ATAK may save the photo again each time the mission is downloaded again.
+
+</details>
 
 ### If a photo doesn't appear
 
@@ -152,7 +176,7 @@ The `.wpk` is a zip containing `manifest.xml` (generated by the script), `icon.p
 
 ### Tests
 
-`ImageFolderSync.Tests/` holds xUnit tests for the EXIF GPS reader. They build small JPEGs in memory (an 8x8 grey image, with and without GPS tags), so no real photos are involved. The reader uses WPF/WIC, so the tests target `net8.0-windows` and run on Windows only; they do not need the WinTAK DLLs:
+`ImageFolderSync.Tests/` holds xUnit tests for the EXIF GPS reader and for making the small photo copy. They make their pictures in memory, so no real photos are involved. Both use WPF/WIC, so the tests target `net8.0-windows` and run on Windows only; they do not need the WinTAK DLLs:
 
 ```
 dotnet test ImageFolderSync.Tests
@@ -172,7 +196,7 @@ The test project is not part of `ImageFolderSync.sln`, so the plugin build does 
 
 ### Portable logic tests
 
-`ImageFolderSync.Core.Tests/` covers the logic that needs neither WPF nor WinTAK: the HEIF container reader, the TIFF/EXIF GPS and capture-time parser, the time-window filter and the folder watcher (on a temporary folder). Every test file is generated in memory with made-up coordinates. It targets plain `net8.0`, so it runs on any OS:
+`ImageFolderSync.Core.Tests/` covers the logic that needs neither WPF nor WinTAK: the HEIF container reader, the TIFF/EXIF GPS and capture-time parser, the time-window filter, the small photo copy (size, metadata removal) and the folder watcher (on a temporary folder). Every test file is generated in memory with made-up coordinates. It targets plain `net8.0`, so it runs on any OS:
 
 ```
 dotnet test ImageFolderSync.Core.Tests

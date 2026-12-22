@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!-- Tests for the plugin's pure-managed logic: the HEIF container reader, the TIFF/EXIF
-       GPS + capture-time parser, the time-window filter and the folder watcher. No WPF and no WinTAK DLLs, so
+       GPS + capture-time parser, the time-window filter, the folder watcher and the small photo copy. No WPF and no WinTAK DLLs, so
        they run on any OS:  dotnet test ImageFolderSync.Core.Tests
        Not part of ImageFolderSync.sln, so the plugin build is unchanged. Every test file
        (TIFF, HEIF) is generated in memory by SyntheticExif.cs; no photos are committed. -->
@@ -13,7 +13,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="..\Services\HeifExifReader.cs;..\Services\JpegExifReader.cs;..\Services\TiffExifParser.cs;..\Models\TimeWindow.cs;..\Models\ImageEntry.cs;..\Services\FolderWatcherService.cs;..\Services\SentImageStore.cs"
+    <Compile Include="..\Services\HeifExifReader.cs;..\Services\JpegExifReader.cs;..\Services\TiffExifParser.cs;..\Models\TimeWindow.cs;..\Models\ImageEntry.cs;..\Services\FolderWatcherService.cs;..\Services\SentImageStore.cs;..\Services\SmallPhoto.cs;..\Services\IncomingImage.cs"
              Link="Linked\%(Filename)%(Extension)" />
   </ItemGroup>
 
