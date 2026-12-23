@@ -5,8 +5,8 @@ using System.Linq;
 namespace ImageFolderSync.Services
 {
     /// <summary>
-    /// Validation and storage for photos that arrive inline in an image CoT
-    /// (<c>b-i-x-i</c> with an <c>&lt;image&gt;</c> detail holding base64 data).
+    /// Validation and storage for photos that arrive inline in a CoT event, in an
+    /// <c>&lt;image&gt;</c> detail holding base64 data (<c>b-i-x-i</c>, or a marker from this plugin).
     /// Kept free of WinTAK types so it can be unit tested.
     /// </summary>
     public static class IncomingImage
@@ -55,6 +55,13 @@ namespace ImageFolderSync.Services
             var name = new string(chars).Trim().Trim('.');
             if (name.Length == 0) return "image";
             return name.Length > 100 ? name.Substring(0, 100) : name;
+        }
+
+        /// <summary>True when the marker already has a file in its attachments folder.</summary>
+        public static bool HasAttachment(string attachmentsRoot, string uid)
+        {
+            var dir = Path.Combine(attachmentsRoot, SafeName(uid));
+            return Directory.Exists(dir) && Directory.EnumerateFiles(dir).Any();
         }
 
         /// <summary>

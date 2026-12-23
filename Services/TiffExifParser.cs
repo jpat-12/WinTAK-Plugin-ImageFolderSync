@@ -14,6 +14,9 @@ namespace ImageFolderSync.Services
         /// <summary>DateTimeOriginal as UTC, or null when the photo has none.</summary>
         public DateTime? CapturedAtUtc { get; set; }
 
+        /// <summary>How to turn the picture for viewing, 1 to 8 as EXIF defines it (1 = as stored).</summary>
+        public int Orientation { get; set; } = 1;
+
         public bool HasGps => Latitude.HasValue && Longitude.HasValue;
     }
 
@@ -26,6 +29,7 @@ namespace ImageFolderSync.Services
     /// </summary>
     public static class TiffExifParser
     {
+        private const ushort TagOrientation         = 0x0112;
         private const ushort TagExifIfd             = 0x8769;
         private const ushort TagGpsIfd              = 0x8825;
         private const ushort TagDateTimeOriginal    = 0x9003;
@@ -62,6 +66,11 @@ namespace ImageFolderSync.Services
                 {
                     if (tag == TagGpsIfd)  gpsIfd  = r.ScalarAsUInt(type, valueOffset);
                     if (tag == TagExifIfd) exifIfd = r.ScalarAsUInt(type, valueOffset);
+                    if (tag == TagOrientation)
+                    {
+                        uint value = r.ScalarAsUInt(type, valueOffset);
+                        if (value >= 1 && value <= 8) info.Orientation = (int)value;
+                    }
                 });
 
                 if (gpsIfd != 0) ReadGps(r, gpsIfd, info);

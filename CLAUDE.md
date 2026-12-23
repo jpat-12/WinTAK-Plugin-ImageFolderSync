@@ -8,10 +8,11 @@ Plugin work follows the TAK-Template-AgentWorkspace framework: its root CLAUDE.m
 files by name before every commit.
 
 ## Build environment
-- WinTAK plugin, .NET Framework 4.8, x64 (`PlatformTarget`), WinTAK SDK 5.6.0.151
-  (`TakSdkVersion` in `Properties/AssemblyInfo.cs` must match the installed WinTAK).
-- WinTAK DLLs are copied from the local WinTAK install into `libs\` (gitignored; list in
-  README). Never commit them.
+- WinTAK plugin, .NET Framework 4.8, x64 (`PlatformTarget`). One build per WinTAK version:
+  `-p:WinTakSdkVersion=` (default 5.6.0.151) must match the installed WinTAK and sets the
+  `TakSdkVersion` attribute, manifest and file name.
+- WinTAK DLLs come from `WinTakDir`, or for the default version from `libs\` if present
+  (gitignored; list in README). Never commit them.
 - Python 3 on PATH: the Release build's `PackageWpk` target runs `build-wpk.py`.
 - Build: `msbuild ImageFolderSync.sln /p:Configuration=Release "/p:Platform=Any CPU"`
   (writes `bin\Release\ImageFolderSync-<WpkVersion>-5.6.0.151.wpk`). Debug copies the DLL
