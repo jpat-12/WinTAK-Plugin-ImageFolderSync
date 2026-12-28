@@ -8,6 +8,13 @@ Put photos in a folder and they appear on your WinTAK map, at the place where ea
 
 > **Before you choose a folder, check the Auto-Send setting.** With **Broadcast** selected, a marker and a small copy of every photo in the folder goes to everyone on your TAK servers, with its exact position. Choose **None** to keep them on your computer. In the newest source code **None** is the default, but the released version 1.1 may start with a different setting.
 
+## What it looks like
+
+![The Image Folder Sync pane beside a map: the watched folder, the Auto-Send choice set to None, a strip of photo thumbnails and a list of photos with their coordinates, and a marker on the map for each photo with a position](docs/images/image-folder-sync.png)
+
+*Pick a folder and each photo with a position gets a marker. Simulated: the pane is redrawn from the newest source
+code, with a drawn map and made-up photos.*
+
 ---
 
 ## Features
