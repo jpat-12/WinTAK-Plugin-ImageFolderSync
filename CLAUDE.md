@@ -15,7 +15,7 @@ files by name before every commit.
   (gitignored; list in README). Never commit them.
 - Python 3 on PATH: the Release build's `PackageWpk` target runs `build-wpk.py`.
 - Build: `msbuild ImageFolderSync.sln /p:Configuration=Release "/p:Platform=Any CPU"`
-  (writes `bin\Release\ImageFolderSync-<WpkVersion>-5.6.0.151.wpk`). Debug copies the DLL
+  (writes `bin\Release\WinTAK-Plugin-ImageFolderSync-<WpkVersion>-5.6-civ-release.wpk`). Debug copies the DLL
   into the local WinTAK `Plugins` folder.
 - Tests (Windows only, no WinTAK DLLs, not in the .sln): `dotnet test ImageFolderSync.Tests`
   (net8.0-windows; test JPEGs are generated in memory, no photos committed).
