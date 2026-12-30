@@ -197,7 +197,9 @@
     The .wpk is written next to the DLL. WpkVersion is set at the top of this file.
   -->
   <PropertyGroup>
-    <WpkName>ImageFolderSync-$(WpkVersion)-$(WinTakSdkVersion)</WpkName>
+    <!-- Release file name: WinTAK major.minor only, for example 5.6. -->
+    <WinTakMajorMinor>$([System.Version]::Parse('$(WinTakSdkVersion)').ToString(2))</WinTakMajorMinor>
+    <WpkName>WinTAK-Plugin-ImageFolderSync-$(WpkVersion)-$(WinTakMajorMinor)-civ-release</WpkName>
     <WpkOut>$(OutputPath)$(WpkName).wpk</WpkOut>
   </PropertyGroup>
 

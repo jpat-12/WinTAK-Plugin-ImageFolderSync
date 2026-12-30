@@ -149,7 +149,7 @@ Prism.Wpf.dll
 | Configuration | Output |
 |---|---|
 | `Debug` | Compiles and copies DLL to `<WinTakDir>\Plugins\` for live testing (`-p:WinTakPluginDir=` to change, `-p:DeployPlugin=false` to skip) |
-| `Release` | Compiles and produces `bin\Release\ImageFolderSync-<version>-5.6.0.151.wpk` |
+| `Release` | Compiles and produces `bin\Release\WinTAK-Plugin-ImageFolderSync-<version>-5.6-civ-release.wpk` |
 
 #### Building for another WinTAK version
 
@@ -168,7 +168,7 @@ The Release build runs `build-wpk.py` for you (the `PackageWpk` target). To pack
 ```
 python build-wpk.py <version> <sdk_version> <dll_path> <assets_dir> <out_path>
 
-python build-wpk.py 1.1 5.6.0.151 bin\Release\ImageFolderSync.dll Assets bin\Release\ImageFolderSync-1.1-5.6.0.151.wpk
+python build-wpk.py 1.1 5.6.0.151 bin\Release\ImageFolderSync.dll Assets bin\Release\WinTAK-Plugin-ImageFolderSync-1.1-5.6-civ-release.wpk
 ```
 
 | Argument | Meaning |
